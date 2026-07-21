@@ -5,6 +5,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 OWNER_USER_ID = 214580153
 
@@ -22,6 +23,36 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
     if value <= 0:
         raise ConfigError(f"{name} должен быть больше нуля")
     return value
+
+
+def _public_webui_url(raw: str | None) -> str | None:
+    value = (raw or "").strip().rstrip("/")
+    if not value:
+        return None
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ConfigError("WEBUI_PUBLIC_URL должен быть корневым публичным HTTPS-адресом")
+    return value
+
+
+def _required_path(raw: str | None, default: str, name: str) -> Path:
+    value = (raw if raw is not None else default).strip()
+    if not value:
+        raise ConfigError(f"{name} не может быть пустым")
+    return Path(value)
+
+
+def _optional_path(raw: str | None, default: str) -> Path | None:
+    value = (raw if raw is not None else default).strip()
+    return Path(value) if value else None
 
 
 def _allowed_users(raw: str | None) -> frozenset[int]:
@@ -62,8 +93,12 @@ class Settings:
     max_concurrent_jobs: int
     download_timeout_seconds: int
     cookies_file: Path | None
-    allowlist_file: Path
+    database_file: Path
+    legacy_allowlist_file: Path | None
     inline_cache_chat_id: int | str
+    webui_host: str
+    webui_port: int
+    webui_public_url: str | None
     log_level: str
 
     @property
@@ -89,7 +124,15 @@ class Settings:
             max_concurrent_jobs=_positive_int(values, "MAX_CONCURRENT_JOBS", 2),
             download_timeout_seconds=_positive_int(values, "DOWNLOAD_TIMEOUT_SECONDS", 120),
             cookies_file=Path(cookies_raw) if cookies_raw else None,
-            allowlist_file=Path(values.get("ALLOWLIST_FILE", "data/allowlist.json")),
+            database_file=_required_path(
+                values.get("DATABASE_FILE"), "data/bot.sqlite3", "DATABASE_FILE"
+            ),
+            legacy_allowlist_file=_optional_path(
+                values.get("ALLOWLIST_FILE"), "data/allowlist.json"
+            ),
             inline_cache_chat_id=_cache_chat_id(values.get("INLINE_CACHE_CHAT_ID")),
+            webui_host=values.get("WEBUI_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            webui_port=_positive_int(values, "WEBUI_PORT", 8080),
+            webui_public_url=_public_webui_url(values.get("WEBUI_PUBLIC_URL")),
             log_level=log_level,
         )

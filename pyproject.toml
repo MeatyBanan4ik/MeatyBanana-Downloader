@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "social-media-telegram-bot"
 version = "0.1.0"
-description = "Personal Telegram bot for public Instagram and TikTok posts"
+description = "Personal Telegram bot for public social media posts"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "aiogram==3.30.0",
     "aiohttp==3.14.2",
-    "yt-dlp[curl-cffi]==2026.7.4",
+    "yt-dlp[curl-cffi,default,deno]==2026.7.4",
 ]
 
 [project.optional-dependencies]
@@ -35,3 +35,6 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
 ignore = ["RUF001"] # Пользовательские сообщения намеренно написаны кириллицей.
+
+[tool.ruff.lint.per-file-ignores]
+"src/services/webui.py" = ["E501"] # Встроенные HTML/CSS/JS остаются цельным ресурсом.

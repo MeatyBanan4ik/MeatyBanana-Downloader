@@ -26,3 +26,18 @@ def test_inline_cache_defaults_to_owner_and_accepts_channel() -> None:
 
     assert default.inline_cache_chat_id == OWNER_USER_ID
     assert channel.inline_cache_chat_id == -1001234567890
+
+
+def test_webui_requires_https_public_url() -> None:
+    with pytest.raises(ConfigError):
+        Settings.from_env({"BOT_TOKEN": "token", "WEBUI_PUBLIC_URL": "http://example.com"})
+
+    settings = Settings.from_env(
+        {"BOT_TOKEN": "token", "WEBUI_PUBLIC_URL": "https://bot.example.com/"}
+    )
+    assert settings.webui_public_url == "https://bot.example.com"
+
+    with pytest.raises(ConfigError):
+        Settings.from_env(
+            {"BOT_TOKEN": "token", "WEBUI_PUBLIC_URL": "https://bot.example.com/admin"}
+        )

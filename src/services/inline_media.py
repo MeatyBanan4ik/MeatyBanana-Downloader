@@ -15,10 +15,18 @@ class InlineMediaService:
         self._jobs = jobs
         self._cache_chat_id = cache_chat_id
 
-    async def process(self, bot: Bot, inline_message_id: str, url: str, job_id: str) -> None:
+    async def process(
+        self,
+        bot: Bot,
+        inline_message_id: str,
+        url: str,
+        job_id: str,
+        user_id: int,
+        platform: str,
+    ) -> None:
         cached_message: Message | None = None
         try:
-            async with self._jobs.fetch(url, job_id) as result:
+            async with self._jobs.fetch(url, job_id, user_id, platform, "inline") as result:
                 item = result.media[0]
                 caption = (result.description or "")[:CAPTION_LIMIT] or None
                 if len(result.media) > 1:

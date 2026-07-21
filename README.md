@@ -1,20 +1,24 @@
-# Telegram-бот для Instagram и TikTok
+# Telegram-бот для Instagram, TikTok, YouTube Shorts и Facebook
 
-Личный Telegram-бот принимает одну ссылку на публичный Instagram post/reel или TikTok
-video/slideshow, скачивает доступное медиа через `yt-dlp` и отправляет его вместе с
-описанием. Бот не обходит приватность, авторизацию, CAPTCHA или платный доступ.
+Личный Telegram-бот принимает одну ссылку на публичную публикацию, скачивает доступное
+медиа через `yt-dlp` и отправляет его вместе с описанием. Поддерживаются Instagram
+post/reel, TikTok video/slideshow, YouTube Shorts и Facebook post/reel. Бот не обходит
+приватность, авторизацию, CAPTCHA или платный доступ.
 
 ## Что реализовано
 
 - строгая проверка одной `http`/`https` ссылки и разрешённых доменов;
 - безопасное разрешение официальных коротких ссылок с проверкой каждого redirect и DNS;
-- Instagram posts/reels и TikTok videos/photo posts в пределах поддержки `yt-dlp`;
+- Instagram posts/reels, TikTok videos/photo posts, YouTube Shorts и Facebook
+  posts/reels в пределах поддержки `yt-dlp`;
 - видео, фотографии, альбомы до 10 элементов и текст публикации;
 - ограничение размера, времени и числа параллельных заданий;
 - гарантированная очистка отдельного временного каталога после успеха или ошибки;
 - подавление повторно доставленных Telegram updates;
 - русские сообщения об ошибках без раскрытия внутренних данных;
-- allowlist пользователей: ID `214580153` разрешён всегда.
+- allowlist пользователей: ID `214580153` разрешён всегда;
+- SQLite-база со статистикой запросов и постоянным allowlist;
+- Telegram Mini App владельца со статистикой, очередью, ошибками и управлением allowlist.
 
 ## Использование в личном чате с ботом
 
@@ -51,7 +55,7 @@ Inline доступен только владельцу и клиентам из
 ### Как включить Inline Mode
 
 1. Откройте `@BotFather` и выполните `/setinline`.
-2. Выберите бота и задайте placeholder, например `Вставьте ссылку Instagram или TikTok`.
+2. Выберите бота и задайте placeholder, например `Вставьте ссылку на публикацию`.
 3. Выполните `/setinlinefeedback`, выберите бота и установите `100%`. Без feedback бот
    не узнает, что результат был выбран, и не сможет заменить статус на видео.
 4. Перезапустите контейнер после обновления проекта:
@@ -75,6 +79,7 @@ download - скачать публикацию из сообщения, на к�
 d - короткая команда скачивания
 allow - добавить Telegram ID в белый список (только владелец)
 allowlist - показать белый список (только владелец)
+admin - открыть статистику и allowlist (только владелец)
 ```
 
 Для личного чата больше ничего включать не нужно.
@@ -89,14 +94,57 @@ allowlist - показать белый список (только владел�
 
 Либо владелец может ответить командой `/allow` на сообщение нужного пользователя.
 Команда `/allowlist` показывает текущие ID. Добавленные через Telegram значения
-сохраняются в Docker volume и не исчезают после перезапуска. Другие разрешённые клиенты
-не могут изменять список.
+сохраняются в SQLite внутри Docker volume и не исчезают после перезапуска. Другие
+разрешённые клиенты не могут изменять список.
+
+## WebUI внутри Telegram
+
+Команда `/admin` и кнопка в `/start` открывают панель как
+[Telegram Mini App](https://core.telegram.org/bots/webapps). Доступ к
+данным проверяется по подписанному Telegram `initData`; войти может только владелец с ID
+`214580153`. В панели видны:
+
+- общее число запросов, успешных загрузок и ошибок;
+- текущие задания в очереди и в работе;
+- статистика по пользователям и платформам;
+- последние запросы без сохранения URL или текста сообщений;
+- текущий allowlist и форма добавления Telegram user ID.
+
+Telegram требует публичный HTTPS-адрес для Mini App. Сам WebUI слушает только localhost
+хоста Docker, поэтому опубликуйте его через HTTPS reverse proxy:
+
+1. Направьте домен, например `bot.example.com`, на сервер с ботом.
+2. Проксируйте HTTPS-домен на `127.0.0.1:8080`. Пример для Caddy:
+
+```caddyfile
+bot.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+3. В `.env` задайте адрес без завершающего `/`:
+
+```dotenv
+WEBUI_PUBLIC_URL=https://bot.example.com
+WEBUI_PUBLISHED_PORT=8080
+```
+
+4. В `@BotFather` откройте настройки бота, выберите настройку домена/Mini App и укажите
+   тот же домен `bot.example.com`.
+5. Пересоберите контейнер и отправьте боту `/admin`:
+
+```bash
+docker compose up --build -d
+```
+
+Страница `/health` доступна без авторизации только для проверки состояния. API
+статистики и allowlist требует свежую подпись Telegram и отклоняет всех, кроме владельца.
 
 ## Быстрый запуск через Docker
 
 1. Создайте бота у `@BotFather` и получите token.
 2. Скопируйте `.env.example` в `.env` и задайте `BOT_TOKEN`.
-3. При необходимости добавьте другие числовые ID в `ALLOWED_USER_IDS` через запятую.
+3. При необходимости добавьте начальные числовые ID в `ALLOWED_USER_IDS` через запятую.
 4. Запустите:
 
 ```bash
@@ -129,31 +177,41 @@ python -m src.bot
 | `MAX_CONCURRENT_JOBS` | `2` | Число одновременных загрузок |
 | `DOWNLOAD_TIMEOUT_SECONDS` | `120` | Общий timeout задания |
 | `COOKIES_FILE` | — | Необязательный локальный cookies-файл владельца |
-| `ALLOWLIST_FILE` | `data/allowlist.json` | Постоянное хранилище ID, добавленных командой `/allow` |
+| `DATABASE_FILE` | `data/bot.sqlite3` | SQLite-база статистики и allowlist |
+| `ALLOWLIST_FILE` | `data/allowlist.json` | Старый JSON-файл для одноразового импорта ID в SQLite |
 | `INLINE_CACHE_CHAT_ID` | `214580153` | Личный чат владельца или приватный канал для временной inline-загрузки |
+| `WEBUI_PUBLIC_URL` | — | Публичный HTTPS-адрес Telegram Mini App; без него кнопка панели скрыта |
+| `WEBUI_HOST` | `127.0.0.1` | Интерфейс встроенного WebUI-сервера; Docker задаёт `0.0.0.0` внутри контейнера |
+| `WEBUI_PORT` | `8080` | Внутренний порт WebUI |
+| `WEBUI_PUBLISHED_PORT` | `8080` | Порт на localhost Docker-хоста для reverse proxy |
 | `LOG_LEVEL` | `INFO` | Уровень логирования |
+
+В Docker `DATABASE_FILE=/data/bot.sqlite3`; каталог `/data` находится в volume
+`bot-data`. База хранит Telegram user ID, платформу, источник запроса, статус, безопасное
+имя типа ошибки и время. Ссылки, содержимое сообщений, cookies и скачанные файлы в БД не
+записываются. Незавершённые задания после перезапуска отмечаются ошибкой прерывания.
 
 Cookies нельзя отправлять боту сообщением или хранить в Git. Если они нужны в Docker,
 положите файл в локальный каталог `secrets/` и укажите его контейнерный путь в
 `COOKIES_FILE`.
 
-### Где взять Instagram cookies на Windows
+### Где взять cookies Instagram или Facebook на Windows
 
-Некоторые публичные reels Instagram не отдаёт анонимным запросам из-за возраста,
+Некоторые публикации Instagram и Facebook не отдаются анонимным запросам из-за возраста,
 региона или настроек аудитории. Для публикации, которую ваш аккаунт действительно может
-открыть в браузере, нужен файл Netscape `cookies.txt`.
+открыть в браузере, может понадобиться файл Netscape `cookies.txt`.
 
-#### Вариант 1: экспорт только Instagram через браузер
+#### Вариант 1: экспорт нужного сайта через браузер
 
-1. Войдите в Instagram в Chrome и откройте проблемный reel.
+1. Войдите в Instagram или Facebook в Chrome и откройте проблемную публикацию.
 2. Установите расширение
    [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc),
    рекомендованное в FAQ `yt-dlp`. Не устанавливайте старое расширение с похожим
    названием без слова `LOCALLY`.
-3. На вкладке `instagram.com` откройте расширение, выберите формат Netscape и
+3. На вкладке `instagram.com` или `facebook.com` откройте расширение, выберите формат Netscape и
    экспортируйте cookies текущего сайта.
 4. Создайте в каталоге проекта папку `secrets` и сохраните файл как
-   `secrets/instagram_cookies.txt`.
+   `secrets/platform_cookies.txt`.
 
 #### Вариант 2: экспорт через установленный yt-dlp
 
@@ -162,13 +220,13 @@ Cookies нельзя отправлять боту сообщением или �
 ```powershell
 New-Item -ItemType Directory -Force secrets
 .\.venv\Scripts\yt-dlp.exe --cookies-from-browser chrome `
-  --cookies secrets\instagram_cookies.txt `
+  --cookies secrets\platform_cookies.txt `
   --skip-download "https://www.instagram.com/"
 ```
 
 Перед командой полностью закройте Chrome, если база cookies заблокирована. Этот способ
 экспортирует cookies всех сайтов из выбранного профиля Chrome, поэтому безопаснее
-использовать отдельный браузерный профиль только для Instagram. Для Firefox замените
+использовать отдельный браузерный профиль только для бота. Для Firefox замените
 `chrome` на `firefox`.
 
 #### Подключение файла к боту
@@ -176,7 +234,7 @@ New-Item -ItemType Directory -Force secrets
 В `.env` укажите:
 
 ```dotenv
-COOKIES_FILE=/run/secrets/instagram_cookies.txt
+COOKIES_FILE=/run/secrets/platform_cookies.txt
 ```
 
 Пересоберите и перезапустите контейнер:
@@ -185,7 +243,7 @@ COOKIES_FILE=/run/secrets/instagram_cookies.txt
 docker compose up --build -d
 ```
 
-Не присылайте cookies боту или другим людям. Cookies имеют срок действия; если Instagram
+Не присылайте cookies боту или другим людям. Cookies имеют срок действия; если платформа
 снова потребует вход, экспортируйте свежий файл. Cookies не дадут доступ к публикации,
 которую сам аккаунт не может открыть. Файл `secrets/` исключён из Git и монтируется в
 контейнер только для чтения.
@@ -195,8 +253,8 @@ docker compose up --build -d
 Имя в `.env` должно в точности совпадать с именем файла на хосте:
 
 ```text
-secrets/instagram_cookies.txt
-COOKIES_FILE=/run/secrets/instagram_cookies.txt
+secrets/platform_cookies.txt
+COOKIES_FILE=/run/secrets/platform_cookies.txt
 ```
 
 Проверьте, что контейнер видит файл и заголовок Netscape, не выводя сами cookies:
@@ -212,7 +270,7 @@ docker compose exec bot sh -c 'head -n 1 "$COOKIES_FILE"'
 
 ## Проверка
 
-Обычные тесты не обращаются к Instagram, TikTok или Telegram:
+Обычные тесты не обращаются к Instagram, TikTok, YouTube, Facebook или Telegram:
 
 ```bash
 ruff check .

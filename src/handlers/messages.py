@@ -8,7 +8,13 @@ from aiogram import F, Router
 from aiogram.enums import MessageEntityType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, MessageEntity
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    MessageEntity,
+    WebAppInfo,
+)
 
 from src.config import OWNER_USER_ID
 from src.domain import (
@@ -62,7 +68,12 @@ def parse_allow_target(text: str | None, replied_user_id: int | None) -> int:
     return user_id
 
 
-def build_router(validator: UrlValidator, jobs: JobService, allowlist: AllowlistService) -> Router:
+def build_router(
+    validator: UrlValidator,
+    jobs: JobService,
+    allowlist: AllowlistService,
+    webui_public_url: str | None = None,
+) -> Router:
     router = Router(name=__name__)
 
     def ensure_allowed(message: Message) -> None:
@@ -84,7 +95,7 @@ def build_router(validator: UrlValidator, jobs: JobService, allowlist: Allowlist
 
         status = await message.answer("Загружаю публикацию…")
         try:
-            await jobs.process(message, url, job_id)
+            await jobs.process(message, url, job_id, validator.platform_for_url(url))
         except ServiceError as exc:
             logger.info("job=%s failed: %s", job_id, type(exc).__name__)
             await status.edit_text(exc.user_message)
@@ -104,10 +115,44 @@ def build_router(validator: UrlValidator, jobs: JobService, allowlist: Allowlist
         except AccessDeniedError as exc:
             await message.answer(exc.user_message)
             return
+        markup = None
+        if message.from_user and message.from_user.id == OWNER_USER_ID and webui_public_url:
+            markup = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(
+                            text="📊 Открыть статистику",
+                            web_app=WebAppInfo(url=webui_public_url),
+                        )
+                    ]
+                ]
+            )
         await message.answer(
-            "Пришлите ссылку в этот личный чат или ответьте командой /download "
-            "на сообщение со ссылкой."
+            "Пришлите ссылку Instagram, TikTok, YouTube Shorts или Facebook.",
+            reply_markup=markup,
         )
+
+    @router.message(Command("admin"))
+    async def admin(message: Message) -> None:
+        try:
+            ensure_owner(message)
+        except OwnerOnlyError as exc:
+            await message.answer(exc.user_message)
+            return
+        if not webui_public_url:
+            await message.answer("Задайте WEBUI_PUBLIC_URL с публичным HTTPS-адресом.")
+            return
+        markup = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="📊 Открыть WebUI",
+                        web_app=WebAppInfo(url=webui_public_url),
+                    )
+                ]
+            ]
+        )
+        await message.answer("Панель владельца:", reply_markup=markup)
 
     @router.message(Command("allow"))
     async def allow_user(message: Message) -> None:

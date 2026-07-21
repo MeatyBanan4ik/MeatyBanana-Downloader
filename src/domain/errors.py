@@ -22,17 +22,19 @@ class AllowlistPersistenceError(ServiceError):
 
 class CookieConfigurationError(ServiceError):
     user_message = (
-        "Не удалось прочитать Instagram cookies. Проверьте COOKIES_FILE, имя файла "
+        "Не удалось прочитать cookies платформы. Проверьте COOKIES_FILE, имя файла "
         "и формат Netscape cookies.txt."
     )
 
 
 class InvalidUrlError(ServiceError):
-    user_message = "Отправьте одну корректную ссылку на Instagram или TikTok."
+    user_message = (
+        "Отправьте одну корректную ссылку на Instagram, TikTok, YouTube Shorts или Facebook."
+    )
 
 
 class UnsupportedResourceError(ServiceError):
-    user_message = "Эта ссылка не ведёт на поддерживаемую публикацию Instagram или TikTok."
+    user_message = "Эта ссылка не ведёт на поддерживаемую публикацию или короткое видео."
 
 
 class PostUnavailableError(ServiceError):
@@ -41,7 +43,7 @@ class PostUnavailableError(ServiceError):
 
 class PostRestrictedError(PostUnavailableError):
     user_message = (
-        "Instagram ограничил эту публикацию по аудитории. "
+        "Платформа ограничила эту публикацию по аудитории. "
         "Подключите локальный cookies-файл через COOKIES_FILE или попробуйте другую ссылку."
     )
 
@@ -55,7 +57,7 @@ class TimeoutServiceError(ServiceError):
 
 
 class TemporaryPlatformError(ServiceError):
-    user_message = "Instagram или TikTok временно не отдал публикацию. Попробуйте позже."
+    user_message = "Платформа временно не отдала публикацию. Попробуйте позже."
 
 
 class SendFailedError(ServiceError):

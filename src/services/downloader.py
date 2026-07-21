@@ -179,7 +179,9 @@ class Downloader:
             # A carousel may mix videos and photos. Photos have no downloadable video
             # format in yt-dlp, so continue with the remaining video entries.
             arguments.extend(("--ignore-errors", "--no-write-info-json"))
-        if "instagram.com/" in url or "instagr.am/" in url:
+        if any(
+            host in url for host in ("instagram.com/", "instagr.am/", "facebook.com/", "fb.watch/")
+        ):
             arguments.extend(("--impersonate", "chrome"))
         selected_cookies = cookies_file or self._cookies_file
         if selected_cookies is not None:

@@ -24,10 +24,18 @@ INSTAGRAM_HOSTS = frozenset({"instagram.com", "www.instagram.com", "instagr.am"}
 TIKTOK_HOSTS = frozenset(
     {"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"}
 )
-SHORT_HOSTS = frozenset({"instagr.am", "vm.tiktok.com", "vt.tiktok.com"})
+YOUTUBE_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"})
+FACEBOOK_HOSTS = frozenset(
+    {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com", "fb.watch"}
+)
+SHORT_HOSTS = frozenset({"instagr.am", "vm.tiktok.com", "vt.tiktok.com", "youtu.be", "fb.watch"})
 INSTAGRAM_PATH = re.compile(r"^/(?:p|reel|reels|tv)/[^/?#]+")
 INSTAGRAM_SHARE_PATH = re.compile(r"^/share/(?:p|reel)/[^/?#]+")
 TIKTOK_PATH = re.compile(r"^/@[^/]+/(?:video|photo)/\d+")
+YOUTUBE_SHORTS_PATH = re.compile(r"^/shorts/[A-Za-z0-9_-]+")
+FACEBOOK_PATH = re.compile(
+    r"^/(?:reel/\d+|watch/?|[^/]+/(?:posts|videos)/[^/?#]+|share/(?:r|v|p)/[^/?#]+)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +112,9 @@ class UrlValidator:
             self._assert_publication_path(current)
         return current
 
+    def platform_for_url(self, url: str) -> str:
+        return self._platform(urlsplit(url).hostname or "")
+
     @staticmethod
     def _normalize(raw_url: str) -> str:
         value = raw_url.strip()
@@ -129,6 +140,10 @@ class UrlValidator:
             return "instagram"
         if hostname in TIKTOK_HOSTS:
             return "tiktok"
+        if hostname in YOUTUBE_HOSTS:
+            return "youtube"
+        if hostname in FACEBOOK_HOSTS:
+            return "facebook"
         raise InvalidUrlError
 
     @staticmethod
@@ -139,6 +154,10 @@ class UrlValidator:
             hostname in SHORT_HOSTS
             or (hostname in TIKTOK_HOSTS and parsed.path.startswith("/t/"))
             or bool(INSTAGRAM_SHARE_PATH.match(parsed.path))
+            or (
+                hostname in FACEBOOK_HOSTS
+                and (hostname == "fb.watch" or parsed.path.startswith("/share/"))
+            )
         )
 
     @staticmethod
@@ -148,6 +167,13 @@ class UrlValidator:
         if hostname in INSTAGRAM_HOSTS and INSTAGRAM_PATH.match(parsed.path):
             return
         if hostname in TIKTOK_HOSTS and TIKTOK_PATH.match(parsed.path):
+            return
+        if hostname in YOUTUBE_HOSTS and (
+            YOUTUBE_SHORTS_PATH.match(parsed.path)
+            or (hostname == "youtu.be" and parsed.path.strip("/"))
+        ):
+            return
+        if hostname in FACEBOOK_HOSTS and FACEBOOK_PATH.match(parsed.path):
             return
         raise UnsupportedResourceError
 

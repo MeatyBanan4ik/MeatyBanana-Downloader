@@ -13,7 +13,9 @@ from src.services.downloader import Downloader
 from src.services.inline_media import InlineMediaService
 from src.services.job_service import JobService
 from src.services.media_sender import MediaSender
+from src.services.statistics import StatisticsService
 from src.services.url_validator import UrlValidator
+from src.services.webui import OwnerWebUI
 
 
 async def main() -> None:
@@ -27,15 +29,23 @@ async def main() -> None:
         timeout_seconds=settings.download_timeout_seconds,
         cookies_file=settings.cookies_file,
     )
+    statistics = StatisticsService(settings.database_file)
     jobs = JobService(
         downloader,
         MediaSender(),
+        statistics,
         max_concurrent_jobs=settings.max_concurrent_jobs,
     )
-    allowlist = AllowlistService(settings.allowed_user_ids, settings.allowlist_file)
+    allowlist = AllowlistService(
+        settings.allowed_user_ids,
+        settings.database_file,
+        settings.legacy_allowlist_file,
+    )
     dispatcher = Dispatcher()
     dispatcher.update.outer_middleware(DeduplicationMiddleware())
-    dispatcher.include_router(build_router(UrlValidator(), jobs, allowlist))
+    dispatcher.include_router(
+        build_router(UrlValidator(), jobs, allowlist, settings.webui_public_url)
+    )
     dispatcher.include_router(
         build_inline_router(
             UrlValidator(),
@@ -45,9 +55,18 @@ async def main() -> None:
     )
 
     bot = Bot(token=settings.bot_token)
+    webui = OwnerWebUI(
+        statistics,
+        allowlist,
+        settings.bot_token,
+        settings.webui_host,
+        settings.webui_port,
+    )
     try:
+        await webui.start()
         await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
     finally:
+        await webui.stop()
         await bot.session.close()
 
 

@@ -4,6 +4,9 @@ services:
     env_file: .env
     environment:
       ALLOWLIST_FILE: /data/allowlist.json
+      DATABASE_FILE: /data/bot.sqlite3
+      WEBUI_HOST: 0.0.0.0
+      WEBUI_PORT: 8080
     init: true
     restart: unless-stopped
     read_only: true
@@ -12,6 +15,8 @@ services:
     volumes:
       - ./secrets:/run/secrets:ro
       - bot-data:/data
+    ports:
+      - "127.0.0.1:${WEBUI_PUBLISHED_PORT:-8080}:8080"
     security_opt:
       - no-new-privileges:true
 

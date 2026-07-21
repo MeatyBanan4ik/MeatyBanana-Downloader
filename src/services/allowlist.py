@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
+import sqlite3
 from pathlib import Path
 
 from src.config import OWNER_USER_ID, ConfigError
@@ -14,10 +14,15 @@ from src.domain import (
 
 
 class AllowlistService:
-    def __init__(self, initial_user_ids: frozenset[int], storage_path: Path) -> None:
-        self._storage_path = storage_path
+    def __init__(
+        self,
+        initial_user_ids: frozenset[int],
+        database_path: Path,
+        legacy_storage_path: Path | None = None,
+    ) -> None:
+        self._database_path = database_path
         self._lock = asyncio.Lock()
-        self._user_ids = frozenset({OWNER_USER_ID, *initial_user_ids, *self._load()})
+        self._user_ids = self._initialize(initial_user_ids, legacy_storage_path)
 
     def is_allowed(self, user_id: int) -> bool:
         return user_id in self._user_ids
@@ -34,19 +39,48 @@ class AllowlistService:
         async with self._lock:
             if user_id in self._user_ids:
                 return False
-            updated = frozenset({*self._user_ids, user_id})
             try:
-                await asyncio.to_thread(self._persist, updated)
-            except OSError as exc:
+                await asyncio.to_thread(self._persist, user_id)
+            except (OSError, sqlite3.Error) as exc:
                 raise AllowlistPersistenceError from exc
-            self._user_ids = updated
+            self._user_ids = frozenset({*self._user_ids, user_id})
             return True
 
-    def _load(self) -> set[int]:
-        if not self._storage_path.exists():
+    def _connect(self) -> sqlite3.Connection:
+        database = sqlite3.connect(self._database_path, timeout=10)
+        database.execute("PRAGMA journal_mode=WAL")
+        database.execute("PRAGMA busy_timeout=10000")
+        return database
+
+    def _initialize(
+        self, initial_user_ids: frozenset[int], legacy_storage_path: Path | None
+    ) -> frozenset[int]:
+        legacy_user_ids = self._load_legacy(legacy_storage_path)
+        user_ids = {OWNER_USER_ID, *initial_user_ids, *legacy_user_ids}
+        try:
+            self._database_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._connect() as database:
+                database.execute(
+                    """CREATE TABLE IF NOT EXISTS allowlist (
+                        user_id INTEGER PRIMARY KEY,
+                        added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )"""
+                )
+                database.executemany(
+                    "INSERT OR IGNORE INTO allowlist(user_id) VALUES (?)",
+                    ((user_id,) for user_id in user_ids),
+                )
+                stored = {row[0] for row in database.execute("SELECT user_id FROM allowlist")}
+        except (OSError, sqlite3.Error) as exc:
+            raise ConfigError("DATABASE_FILE недоступен или повреждён") from exc
+        return frozenset(stored)
+
+    @staticmethod
+    def _load_legacy(storage_path: Path | None) -> set[int]:
+        if storage_path is None or not storage_path.exists():
             return set()
         try:
-            raw = json.loads(self._storage_path.read_text(encoding="utf-8"))
+            raw = json.loads(storage_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise ConfigError("ALLOWLIST_FILE повреждён или недоступен") from exc
         if not isinstance(raw, list) or any(
@@ -55,15 +89,6 @@ class AllowlistService:
             raise ConfigError("ALLOWLIST_FILE должен содержать JSON-массив положительных ID")
         return set(raw)
 
-    def _persist(self, user_ids: frozenset[int]) -> None:
-        self._storage_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = self._storage_path.with_suffix(f"{self._storage_path.suffix}.tmp")
-        temporary_path.write_text(
-            json.dumps(sorted(user_ids), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        os.replace(temporary_path, self._storage_path)
-        try:
-            self._storage_path.chmod(0o600)
-        except OSError:
-            pass
+    def _persist(self, user_id: int) -> None:
+        with self._connect() as database:
+            database.execute("INSERT OR IGNORE INTO allowlist(user_id) VALUES (?)", (user_id,))

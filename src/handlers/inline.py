@@ -71,7 +71,14 @@ def build_inline_router(
         job_id = secrets.token_hex(6)
         try:
             url = await validator.resolve(result.query)
-            await inline_media.process(bot, result.inline_message_id, url, job_id)
+            await inline_media.process(
+                bot,
+                result.inline_message_id,
+                url,
+                job_id,
+                result.from_user.id,
+                validator.platform_for_url(url),
+            )
         except ServiceError as exc:
             logger.info("inline_job=%s failed: %s", job_id, type(exc).__name__)
             try:

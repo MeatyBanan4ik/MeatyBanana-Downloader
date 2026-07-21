@@ -28,6 +28,35 @@ async def test_accepts_tiktok_video() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("url", "platform"),
+    [
+        ("https://www.youtube.com/shorts/AbC_123-xy", "youtube"),
+        ("https://www.facebook.com/reel/123456789", "facebook"),
+        ("https://www.facebook.com/author/posts/123456789", "facebook"),
+        ("https://www.facebook.com/watch/?v=123456789", "facebook"),
+    ],
+)
+async def test_accepts_youtube_shorts_and_facebook(url: str, platform: str) -> None:
+    validator = UrlValidator(resolver=public_resolver)
+
+    result = await validator.resolve(url)
+
+    assert validator.platform_for_url(result) == platform
+
+
+@pytest.mark.asyncio
+async def test_safely_resolves_facebook_short_link() -> None:
+    async def redirect(url: str) -> RedirectResponse:
+        assert url == "https://fb.watch/abc/"
+        return RedirectResponse(302, "https://www.facebook.com/reel/123")
+
+    validator = UrlValidator(resolver=public_resolver, redirect_requester=redirect)
+
+    assert await validator.resolve("https://fb.watch/abc/") == ("https://www.facebook.com/reel/123")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     "url",
     [
         "file:///etc/passwd",
