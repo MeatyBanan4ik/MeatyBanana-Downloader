@@ -1,0 +1,34 @@
+class ServiceError(Exception):
+    user_message = "Не удалось обработать публикацию. Попробуйте позже."
+
+
+class AccessDeniedError(ServiceError):
+    user_message = "У вас нет доступа к этому боту."
+
+
+class InvalidUrlError(ServiceError):
+    user_message = "Отправьте одну корректную ссылку на Instagram или TikTok."
+
+
+class UnsupportedResourceError(ServiceError):
+    user_message = "Эта ссылка не ведёт на поддерживаемую публикацию Instagram или TikTok."
+
+
+class PostUnavailableError(ServiceError):
+    user_message = "Публикация приватная, удалена или недоступна."
+
+
+class DownloadLimitError(ServiceError):
+    user_message = "Публикация превышает допустимый размер или содержит слишком много файлов."
+
+
+class TimeoutServiceError(ServiceError):
+    user_message = "Платформа отвечает слишком долго. Попробуйте позже."
+
+
+class TemporaryPlatformError(ServiceError):
+    user_message = "Instagram или TikTok временно не отдал публикацию. Попробуйте позже."
+
+
+class SendFailedError(ServiceError):
+    user_message = "Telegram не смог принять файл: вероятно, он слишком большой или повреждён."
