@@ -18,3 +18,11 @@ def test_owner_remains_allowed_with_custom_allowlist() -> None:
 def test_token_is_required() -> None:
     with pytest.raises(ConfigError):
         Settings.from_env({})
+
+
+def test_inline_cache_defaults_to_owner_and_accepts_channel() -> None:
+    default = Settings.from_env({"BOT_TOKEN": "token"})
+    channel = Settings.from_env({"BOT_TOKEN": "token", "INLINE_CACHE_CHAT_ID": "-1001234567890"})
+
+    assert default.inline_cache_chat_id == OWNER_USER_ID
+    assert channel.inline_cache_chat_id == -1001234567890

@@ -6,6 +6,20 @@ class AccessDeniedError(ServiceError):
     user_message = "У вас нет доступа к этому боту."
 
 
+class OwnerOnlyError(ServiceError):
+    user_message = "Управлять белым списком может только владелец бота."
+
+
+class InvalidTelegramUserIdError(ServiceError):
+    user_message = (
+        "Укажите положительный числовой Telegram user ID или ответьте на сообщение пользователя."
+    )
+
+
+class AllowlistPersistenceError(ServiceError):
+    user_message = "Не удалось сохранить белый список. Проверьте каталог данных бота."
+
+
 class InvalidUrlError(ServiceError):
     user_message = "Отправьте одну корректную ссылку на Instagram или TikTok."
 
@@ -16,6 +30,13 @@ class UnsupportedResourceError(ServiceError):
 
 class PostUnavailableError(ServiceError):
     user_message = "Публикация приватная, удалена или недоступна."
+
+
+class PostRestrictedError(PostUnavailableError):
+    user_message = (
+        "Instagram ограничил эту публикацию по аудитории. "
+        "Подключите локальный cookies-файл через COOKIES_FILE или попробуйте другую ссылку."
+    )
 
 
 class DownloadLimitError(ServiceError):

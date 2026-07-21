@@ -41,6 +41,19 @@ def _allowed_users(raw: str | None) -> frozenset[int]:
     return frozenset(users)
 
 
+def _cache_chat_id(raw: str | None) -> int | str:
+    value = (raw or str(OWNER_USER_ID)).strip()
+    if value.startswith("@") and len(value) > 1:
+        return value
+    try:
+        chat_id = int(value)
+    except ValueError as exc:
+        raise ConfigError("INLINE_CACHE_CHAT_ID должен быть числом или @username канала") from exc
+    if chat_id == 0:
+        raise ConfigError("INLINE_CACHE_CHAT_ID не может быть равен нулю")
+    return chat_id
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     bot_token: str
@@ -49,6 +62,8 @@ class Settings:
     max_concurrent_jobs: int
     download_timeout_seconds: int
     cookies_file: Path | None
+    allowlist_file: Path
+    inline_cache_chat_id: int | str
     log_level: str
 
     @property
@@ -74,5 +89,7 @@ class Settings:
             max_concurrent_jobs=_positive_int(values, "MAX_CONCURRENT_JOBS", 2),
             download_timeout_seconds=_positive_int(values, "DOWNLOAD_TIMEOUT_SECONDS", 120),
             cookies_file=Path(cookies_raw) if cookies_raw else None,
+            allowlist_file=Path(values.get("ALLOWLIST_FILE", "data/allowlist.json")),
+            inline_cache_chat_id=_cache_chat_id(values.get("INLINE_CACHE_CHAT_ID")),
             log_level=log_level,
         )

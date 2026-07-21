@@ -3,7 +3,7 @@ from aiogram.enums import MessageEntityType
 from aiogram.types import MessageEntity
 
 from src.domain import InvalidUrlError
-from src.handlers.messages import extract_single_url
+from src.handlers.messages import extract_single_url, parse_allow_target
 
 
 def test_extracts_visible_url_from_reply_text() -> None:
@@ -29,3 +29,8 @@ def test_rejects_reply_with_multiple_links() -> None:
 
     with pytest.raises(InvalidUrlError):
         extract_single_url(text, None)
+
+
+def test_allow_target_can_come_from_argument_or_reply() -> None:
+    assert parse_allow_target("/allow 123456", None) == 123456
+    assert parse_allow_target("/allow", 654321) == 654321

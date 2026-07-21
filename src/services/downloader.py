@@ -15,6 +15,7 @@ from src.domain import (
     DownloadResult,
     MediaFile,
     MediaKind,
+    PostRestrictedError,
     PostUnavailableError,
     ServiceError,
     TemporaryPlatformError,
@@ -154,6 +155,8 @@ class Downloader:
             # A carousel may mix videos and photos. Photos have no downloadable video
             # format in yt-dlp, so continue with the remaining video entries.
             arguments.extend(("--ignore-errors", "--no-write-info-json"))
+        if "instagram.com/" in url or "instagr.am/" in url:
+            arguments.extend(("--impersonate", "chrome"))
         if self._cookies_file is not None:
             arguments.extend(("--cookies", str(self._cookies_file)))
         arguments.append(url)
@@ -226,6 +229,16 @@ class Downloader:
         message = stderr.casefold()
         if "max-filesize" in message or "larger than max-filesize" in message:
             raise DownloadLimitError
+        if any(
+            token in message
+            for token in (
+                "isn't available to everyone",
+                "can't be seen by certain audiences",
+                "age-restricted",
+                "restricted audience",
+            )
+        ):
+            raise PostRestrictedError
         if any(token in message for token in ("private", "login required", "not available")):
             raise PostUnavailableError
         if any(token in message for token in ("unsupported url", "no suitable extractor")):

@@ -10,8 +10,15 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, MessageEntity
 
-from src.config import Settings
-from src.domain import AccessDeniedError, InvalidUrlError, ServiceError
+from src.config import OWNER_USER_ID
+from src.domain import (
+    AccessDeniedError,
+    InvalidTelegramUserIdError,
+    InvalidUrlError,
+    OwnerOnlyError,
+    ServiceError,
+)
+from src.services.allowlist import AllowlistService
 from src.services.job_service import JobService
 from src.services.url_validator import UrlValidator
 
@@ -38,12 +45,34 @@ def extract_single_url(text: str | None, entities: list[MessageEntity] | None) -
     return urls[0]
 
 
-def build_router(settings: Settings, validator: UrlValidator, jobs: JobService) -> Router:
+def parse_allow_target(text: str | None, replied_user_id: int | None) -> int:
+    parts = (text or "").split(maxsplit=1)
+    raw_user_id = parts[1].strip() if len(parts) == 2 else ""
+    if raw_user_id:
+        try:
+            user_id = int(raw_user_id)
+        except ValueError as exc:
+            raise InvalidTelegramUserIdError from exc
+    elif replied_user_id is not None:
+        user_id = replied_user_id
+    else:
+        raise InvalidTelegramUserIdError
+    if user_id <= 0:
+        raise InvalidTelegramUserIdError
+    return user_id
+
+
+def build_router(validator: UrlValidator, jobs: JobService, allowlist: AllowlistService) -> Router:
     router = Router(name=__name__)
 
     def ensure_allowed(message: Message) -> None:
-        if message.from_user is None or message.from_user.id not in settings.allowed_user_ids:
+        if message.from_user is None or not allowlist.is_allowed(message.from_user.id):
             raise AccessDeniedError
+
+    def ensure_owner(message: Message) -> int:
+        if message.from_user is None or message.from_user.id != OWNER_USER_ID:
+            raise OwnerOnlyError
+        return message.from_user.id
 
     async def process_url(message: Message, raw_url: str) -> None:
         job_id = secrets.token_hex(6)
@@ -76,8 +105,38 @@ def build_router(settings: Settings, validator: UrlValidator, jobs: JobService) 
             await message.answer(exc.user_message)
             return
         await message.answer(
-            "Пришлите одну ссылку или ответьте командой /download на сообщение со ссылкой."
+            "Пришлите ссылку в этот личный чат или ответьте командой /download "
+            "на сообщение со ссылкой."
         )
+
+    @router.message(Command("allow"))
+    async def allow_user(message: Message) -> None:
+        try:
+            actor_id = ensure_owner(message)
+            replied_user = message.reply_to_message.from_user if message.reply_to_message else None
+            if replied_user is not None and replied_user.is_bot:
+                raise InvalidTelegramUserIdError
+            target_id = parse_allow_target(
+                message.text, replied_user.id if replied_user is not None else None
+            )
+            added = await allowlist.add(actor_id, target_id)
+        except ServiceError as exc:
+            await message.answer(exc.user_message)
+            return
+        if added:
+            await message.answer(f"Пользователь {target_id} добавлен в белый список.")
+        else:
+            await message.answer(f"Пользователь {target_id} уже есть в белом списке.")
+
+    @router.message(Command("allowlist"))
+    async def show_allowlist(message: Message) -> None:
+        try:
+            ensure_owner(message)
+        except OwnerOnlyError as exc:
+            await message.answer(exc.user_message)
+            return
+        user_ids = "\n".join(str(user_id) for user_id in allowlist.list_user_ids())
+        await message.answer(f"Белый список:\n{user_ids}")
 
     @router.message(Command("download", "d"))
     async def download_replied_link(message: Message) -> None:

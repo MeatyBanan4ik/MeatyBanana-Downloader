@@ -2,11 +2,18 @@ services:
   bot:
     build: .
     env_file: .env
+    environment:
+      ALLOWLIST_FILE: /data/allowlist.json
     init: true
     restart: unless-stopped
     read_only: true
     tmpfs:
       - /tmp:size=600m,mode=1777
+    volumes:
+      - ./secrets:/run/secrets:ro
+      - bot-data:/data
     security_opt:
       - no-new-privileges:true
 
+volumes:
+  bot-data:

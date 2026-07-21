@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from src.domain import PostRestrictedError
 from src.services.downloader import Downloader, ProcessResult
 
 
@@ -48,3 +49,21 @@ async def test_treats_instagram_thumbnail_without_video_formats_as_photo() -> No
     async with downloader.fetch("https://example.invalid", "job") as result:
         assert len(result.media) == 1
         assert result.media[0].kind == "photo"
+
+
+def test_instagram_uses_browser_impersonation() -> None:
+    downloader = Downloader(max_download_bytes=100, timeout_seconds=1)
+
+    arguments = downloader._build_arguments(
+        "https://www.instagram.com/reel/ABC/", Path("tmp"), metadata_only=True
+    )
+
+    assert arguments[arguments.index("--impersonate") + 1] == "chrome"
+
+
+def test_audience_restriction_has_specific_error() -> None:
+    with pytest.raises(PostRestrictedError):
+        Downloader._raise_for_failure(
+            "ERROR: This content isn't available to everyone: "
+            "It can't be seen by certain audiences."
+        )

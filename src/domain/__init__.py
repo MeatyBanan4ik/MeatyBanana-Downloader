@@ -1,7 +1,11 @@
 from .errors import (
     AccessDeniedError,
+    AllowlistPersistenceError,
     DownloadLimitError,
+    InvalidTelegramUserIdError,
     InvalidUrlError,
+    OwnerOnlyError,
+    PostRestrictedError,
     PostUnavailableError,
     SendFailedError,
     ServiceError,
@@ -13,11 +17,15 @@ from .models import DownloadResult, MediaFile, MediaKind
 
 __all__ = [
     "AccessDeniedError",
+    "AllowlistPersistenceError",
     "DownloadLimitError",
     "DownloadResult",
+    "InvalidTelegramUserIdError",
     "InvalidUrlError",
     "MediaFile",
     "MediaKind",
+    "OwnerOnlyError",
+    "PostRestrictedError",
     "PostUnavailableError",
     "SendFailedError",
     "ServiceError",

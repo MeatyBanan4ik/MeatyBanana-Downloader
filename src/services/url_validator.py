@@ -97,6 +97,13 @@ class UrlValidator:
                 return current
         raise InvalidUrlError
 
+    def preview(self, raw_url: str) -> str:
+        """Validate inline input without network access; full checks run after selection."""
+        current = self._normalize(raw_url)
+        if not self._requires_redirect_resolution(current):
+            self._assert_publication_path(current)
+        return current
+
     @staticmethod
     def _normalize(raw_url: str) -> str:
         value = raw_url.strip()

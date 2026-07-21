@@ -6,9 +6,11 @@ import logging
 from aiogram import Bot, Dispatcher
 
 from src.config import ConfigError, Settings
-from src.handlers import build_router
+from src.handlers import build_inline_router, build_router
 from src.middleware.deduplication import DeduplicationMiddleware
+from src.services.allowlist import AllowlistService
 from src.services.downloader import Downloader
+from src.services.inline_media import InlineMediaService
 from src.services.job_service import JobService
 from src.services.media_sender import MediaSender
 from src.services.url_validator import UrlValidator
@@ -30,9 +32,17 @@ async def main() -> None:
         MediaSender(),
         max_concurrent_jobs=settings.max_concurrent_jobs,
     )
+    allowlist = AllowlistService(settings.allowed_user_ids, settings.allowlist_file)
     dispatcher = Dispatcher()
     dispatcher.update.outer_middleware(DeduplicationMiddleware())
-    dispatcher.include_router(build_router(settings, UrlValidator(), jobs))
+    dispatcher.include_router(build_router(UrlValidator(), jobs, allowlist))
+    dispatcher.include_router(
+        build_inline_router(
+            UrlValidator(),
+            allowlist,
+            InlineMediaService(jobs, settings.inline_cache_chat_id),
+        )
+    )
 
     bot = Bot(token=settings.bot_token)
     try:
