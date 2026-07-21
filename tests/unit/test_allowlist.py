@@ -1,9 +1,10 @@
+import asyncio
 from pathlib import Path
 
 import pytest
 
 from src.config import OWNER_USER_ID, ConfigError
-from src.domain import OwnerOnlyError
+from src.domain import OwnerNotRemovableError, OwnerOnlyError
 from src.services.allowlist import AllowlistService
 
 
@@ -45,3 +46,31 @@ def test_legacy_json_is_imported_into_database(tmp_path: Path) -> None:
     assert service.is_allowed(42)
     legacy.unlink()
     assert AllowlistService(frozenset(), database).is_allowed(42)
+
+
+def test_owner_can_remove_user_and_change_survives_restart(tmp_path: Path) -> None:
+    storage = tmp_path / "bot.sqlite3"
+    service = AllowlistService(frozenset({42}), storage)
+
+    assert asyncio.run(service.remove(OWNER_USER_ID, 42)) is True
+    assert asyncio.run(service.remove(OWNER_USER_ID, 42)) is False
+    assert not service.is_allowed(42)
+
+    restored = AllowlistService(frozenset(), storage)
+    assert not restored.is_allowed(42)
+    assert restored.is_allowed(OWNER_USER_ID)
+
+
+def test_non_owner_cannot_remove_user(tmp_path: Path) -> None:
+    service = AllowlistService(frozenset({42, 43}), tmp_path / "bot.sqlite3")
+
+    with pytest.raises(OwnerOnlyError):
+        asyncio.run(service.remove(42, 43))
+
+
+def test_owner_cannot_remove_themselves(tmp_path: Path) -> None:
+    service = AllowlistService(frozenset(), tmp_path / "bot.sqlite3")
+
+    with pytest.raises(OwnerNotRemovableError):
+        asyncio.run(service.remove(OWNER_USER_ID, OWNER_USER_ID))
+    assert service.is_allowed(OWNER_USER_ID)

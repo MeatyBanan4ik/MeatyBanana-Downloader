@@ -20,6 +20,10 @@ class AllowlistPersistenceError(ServiceError):
     user_message = "Не удалось сохранить белый список. Проверьте каталог данных бота."
 
 
+class OwnerNotRemovableError(ServiceError):
+    user_message = "Владельца бота нельзя удалить из белого списка."
+
+
 class CookieConfigurationError(ServiceError):
     user_message = (
         "Не удалось прочитать cookies платформы. Проверьте COOKIES_FILE, имя файла "

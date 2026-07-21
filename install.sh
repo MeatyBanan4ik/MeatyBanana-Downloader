@@ -9,7 +9,7 @@ find_python() {
         printf '%s\n' "$PYTHON_BIN"
         return
     fi
-    for candidate in python3.13 python3.12 python3; do
+    for candidate in python3.14 python3.13 python3.12 python3; do
         if command -v "$candidate" >/dev/null 2>&1; then
             printf '%s\n' "$candidate"
             return

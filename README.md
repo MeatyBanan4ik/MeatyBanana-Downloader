@@ -242,8 +242,10 @@ python -m src.bot
 | `WEBUI_PUBLIC_URL` | — | Публичный HTTPS-адрес Telegram Mini App; без него кнопка панели скрыта |
 | `WEBUI_HOST` | `127.0.0.1` | Интерфейс встроенного WebUI-сервера; Docker задаёт `0.0.0.0` внутри контейнера |
 | `WEBUI_PORT` | `8080` | Внутренний порт WebUI |
-| `WEBUI_PUBLISHED_PORT` | `8080` | Порт на localhost Docker-хоста для reverse proxy |
+| `WEBUI_PUBLISHED_PORT` | `8080` | Порт WebUI: порт на localhost Docker-хоста для reverse proxy, а при локальном `./run.sh` — порт, на котором WebUI слушает напрямую |
 | `LOG_LEVEL` | `INFO` | Уровень логирования |
+| `LOG_FILE` | — | Файл лога для авто-обрезки; `run.sh` задаёт `logs/bot.log`. В Docker не задаётся — логи идут в `docker logs` |
+| `LOG_MAX_MB` | `1` | Порог размера лог-файла в МБ; при превышении файл автоматически обрезается |
 
 В Docker `DATABASE_FILE=/data/bot.sqlite3`; каталог `/data` находится в volume
 `bot-data`. База хранит Telegram user ID, платформу, источник запроса, статус, безопасное

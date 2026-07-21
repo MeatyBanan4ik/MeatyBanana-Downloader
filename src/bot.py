@@ -12,6 +12,7 @@ from src.services.allowlist import AllowlistService
 from src.services.downloader import Downloader
 from src.services.inline_media import InlineMediaService
 from src.services.job_service import JobService
+from src.services.log_maintenance import maintain_log_file
 from src.services.media_sender import MediaSender
 from src.services.statistics import StatisticsService
 from src.services.url_validator import UrlValidator
@@ -74,11 +75,18 @@ async def main() -> None:
         if settings.webui_enabled
         else None
     )
+    log_maintenance: asyncio.Task[None] | None = None
+    if settings.log_file is not None:
+        log_maintenance = asyncio.create_task(
+            maintain_log_file(settings.log_file, settings.log_max_bytes)
+        )
     try:
         if webui is not None:
             await webui.start()
         await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
     finally:
+        if log_maintenance is not None:
+            log_maintenance.cancel()
         if webui is not None:
             await webui.stop()
         await bot.session.close()

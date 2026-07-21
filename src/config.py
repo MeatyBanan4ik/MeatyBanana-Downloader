@@ -110,10 +110,16 @@ class Settings:
     webui_port: int
     webui_public_url: str | None
     log_level: str
+    log_file: Path | None
+    log_max_mb: int
 
     @property
     def max_download_bytes(self) -> int:
         return self.max_download_mb * 1024 * 1024
+
+    @property
+    def log_max_bytes(self) -> int:
+        return self.log_max_mb * 1024 * 1024
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -126,6 +132,7 @@ class Settings:
         if log_level not in logging.getLevelNamesMapping():
             raise ConfigError("LOG_LEVEL содержит неизвестный уровень")
 
+        log_file_raw = values.get("LOG_FILE", "").strip()
         cookies_raw = values.get("COOKIES_FILE", "").strip()
         webui_public_url = _public_webui_url(values.get("WEBUI_PUBLIC_URL"))
         return cls(
@@ -147,4 +154,6 @@ class Settings:
             webui_port=_positive_int(values, "WEBUI_PORT", 8080),
             webui_public_url=webui_public_url,
             log_level=log_level,
+            log_file=Path(log_file_raw) if log_file_raw else None,
+            log_max_mb=_positive_int(values, "LOG_MAX_MB", 1),
         )

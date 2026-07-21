@@ -9,6 +9,7 @@ from src.config import OWNER_USER_ID, ConfigError
 from src.domain import (
     AllowlistPersistenceError,
     InvalidTelegramUserIdError,
+    OwnerNotRemovableError,
     OwnerOnlyError,
 )
 
@@ -44,6 +45,22 @@ class AllowlistService:
             except (OSError, sqlite3.Error) as exc:
                 raise AllowlistPersistenceError from exc
             self._user_ids = frozenset({*self._user_ids, user_id})
+            return True
+
+    async def remove(self, actor_id: int, user_id: int) -> bool:
+        if actor_id != OWNER_USER_ID:
+            raise OwnerOnlyError
+        if user_id == OWNER_USER_ID:
+            raise OwnerNotRemovableError
+
+        async with self._lock:
+            if user_id not in self._user_ids:
+                return False
+            try:
+                await asyncio.to_thread(self._delete, user_id)
+            except (OSError, sqlite3.Error) as exc:
+                raise AllowlistPersistenceError from exc
+            self._user_ids = self._user_ids - {user_id}
             return True
 
     def _connect(self) -> sqlite3.Connection:
@@ -92,3 +109,7 @@ class AllowlistService:
     def _persist(self, user_id: int) -> None:
         with self._connect() as database:
             database.execute("INSERT OR IGNORE INTO allowlist(user_id) VALUES (?)", (user_id,))
+
+    def _delete(self, user_id: int) -> None:
+        with self._connect() as database:
+            database.execute("DELETE FROM allowlist WHERE user_id = ?", (user_id,))
