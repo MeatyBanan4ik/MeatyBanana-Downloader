@@ -4,7 +4,25 @@ from pathlib import Path
 import pytest
 
 from src.domain import PostRestrictedError
-from src.services.downloader import Downloader, ProcessResult
+from src.services.downloader import Downloader, ProcessResult, _transcode_arguments
+
+
+def copy_file(source: Path, destination: Path) -> None:
+    destination.write_bytes(source.read_bytes())
+
+
+async def copy_transcoder(source: Path, destination: Path, _timeout: int, _max_bytes: int) -> None:
+    await asyncio.to_thread(copy_file, source, destination)
+
+
+def test_transcode_uses_iphone_compatible_mp4_codecs() -> None:
+    arguments = _transcode_arguments(Path("source.webm"), Path("output.mp4"))
+
+    assert arguments[arguments.index("-c:v") + 1] == "libx264"
+    assert arguments[arguments.index("-c:a") + 1] == "aac"
+    assert "format=yuv420p" in arguments[arguments.index("-vf") + 1]
+    assert arguments[arguments.index("-movflags") + 1] == "+faststart"
+    assert arguments[-1] == "output.mp4"
 
 
 @pytest.mark.asyncio
@@ -20,7 +38,12 @@ async def test_collects_media_and_always_cleans_temporary_directory() -> None:
         )
         return ProcessResult(0, "", "")
 
-    downloader = Downloader(max_download_bytes=100, timeout_seconds=1, runner=runner)
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+    )
 
     with pytest.raises(RuntimeError):
         async with downloader.fetch("https://example.invalid", "job") as result:
@@ -44,7 +67,12 @@ async def test_treats_instagram_thumbnail_without_video_formats_as_photo() -> No
             )
         return ProcessResult(0, "", "")
 
-    downloader = Downloader(max_download_bytes=100, timeout_seconds=1, runner=runner)
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+    )
 
     async with downloader.fetch("https://example.invalid", "job") as result:
         assert len(result.media) == 1
@@ -90,6 +118,7 @@ async def test_copies_read_only_cookie_source_into_job_directory(tmp_path: Path)
         timeout_seconds=1,
         cookies_file=cookie_source,
         runner=runner,
+        transcoder=copy_transcoder,
     )
 
     async with downloader.fetch("https://example.invalid", "job"):
@@ -97,3 +126,42 @@ async def test_copies_read_only_cookie_source_into_job_directory(tmp_path: Path)
 
     assert len(cookie_arguments) == 2
     assert all(not path.exists() for path in cookie_arguments)
+
+
+@pytest.mark.asyncio
+async def test_normalizes_downloaded_video_to_iphone_compatible_mp4() -> None:
+    transcode_calls: list[tuple[Path, Path, int, int]] = []
+
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        directory = Path(arguments[arguments.index("--paths") + 1])
+        if "--skip-download" not in arguments:
+            (directory / "000-id.webm").write_bytes(b"source-video")
+        return ProcessResult(0, "", "")
+
+    async def transcoder(
+        source: Path, destination: Path, timeout_seconds: int, max_bytes: int
+    ) -> None:
+        transcode_calls.append((source, destination, timeout_seconds, max_bytes))
+        await asyncio.to_thread(destination.write_bytes, b"iphone-compatible-mp4")
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=7,
+        runner=runner,
+        transcoder=transcoder,
+    )
+
+    async with downloader.fetch("https://example.invalid", "job") as result:
+        assert len(result.media) == 1
+        assert result.media[0].path.suffix == ".mp4"
+        content = await asyncio.to_thread(result.media[0].path.read_bytes)
+        source_exists = await asyncio.to_thread(result.media[0].path.with_suffix(".webm").exists)
+        assert content == b"iphone-compatible-mp4"
+        assert not source_exists
+
+    assert len(transcode_calls) == 1
+    source, destination, timeout, max_bytes = transcode_calls[0]
+    assert source.suffix == ".webm"
+    assert destination.name.endswith(".normalized.mp4")
+    assert timeout == 7
+    assert max_bytes == 100

@@ -11,6 +11,7 @@ post/reel, TikTok video/slideshow, YouTube Shorts и Facebook post/reel. Бот 
 - безопасное разрешение официальных коротких ссылок с проверкой каждого redirect и DNS;
 - Instagram posts/reels, TikTok videos/photo posts, YouTube Shorts и Facebook
   posts/reels в пределах поддержки `yt-dlp`;
+- преобразование видео в совместимый с Telegram и iPhone MP4 (H.264/AAC, `yuv420p`);
 - видео, фотографии, альбомы до 10 элементов и текст публикации;
 - ограничение размера, времени и числа параллельных заданий;
 - гарантированная очистка отдельного временного каталога после успеха или ошибки;

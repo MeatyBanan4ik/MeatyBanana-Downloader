@@ -27,6 +27,7 @@ from src.domain import (
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".mov", ".webm", ".m4v"})
 PHOTO_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 Runner = Callable[[list[str], int], Awaitable["ProcessResult"]]
+Transcoder = Callable[[Path, Path, int, int], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +44,59 @@ def _downloaded_size(directory: Path) -> int:
             continue
         total += path.stat().st_size
     return total
+
+
+def _file_size(path: Path) -> int | None:
+    try:
+        return path.stat().st_size if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _video_paths(directory: Path) -> list[Path]:
+    return [
+        path
+        for path in sorted(directory.iterdir())
+        if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS
+    ]
+
+
+def _install_transcoded_video(source: Path, temporary: Path, final: Path) -> None:
+    if source != final:
+        source.unlink()
+    temporary.replace(final)
+
+
+def _transcode_arguments(source: Path, destination: Path) -> list[str]:
+    return [
+        "ffmpeg",
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(source),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-vf",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        str(destination),
+    ]
 
 
 async def run_process(arguments: list[str], timeout_seconds: int) -> ProcessResult:
@@ -83,6 +137,54 @@ async def run_process(arguments: list[str], timeout_seconds: int) -> ProcessResu
     )
 
 
+async def transcode_for_telegram(
+    source: Path,
+    destination: Path,
+    timeout_seconds: int,
+    max_bytes: int,
+) -> None:
+    arguments = _transcode_arguments(source, destination)
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *arguments,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as exc:
+        raise ServiceError from exc
+
+    communicate = asyncio.create_task(process.communicate())
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            while not communicate.done():
+                output_size = await asyncio.to_thread(_file_size, destination)
+                if output_size is not None and output_size > max_bytes:
+                    process.kill()
+                    await communicate
+                    raise DownloadLimitError
+                try:
+                    await asyncio.wait_for(asyncio.shield(communicate), timeout=0.2)
+                except TimeoutError:
+                    continue
+            _, stderr = await communicate
+    except TimeoutError as exc:
+        if process.returncode is None:
+            process.kill()
+        await communicate
+        raise TimeoutServiceError from exc
+    except asyncio.CancelledError:
+        if process.returncode is None:
+            process.kill()
+        await communicate
+        raise
+
+    if process.returncode != 0:
+        raise ServiceError(stderr.decode("utf-8", errors="replace")[-16_000:])
+    output_size = await asyncio.to_thread(_file_size, destination)
+    if output_size is None or output_size > max_bytes:
+        raise DownloadLimitError
+
+
 class Downloader:
     def __init__(
         self,
@@ -92,12 +194,14 @@ class Downloader:
         cookies_file: Path | None = None,
         max_items: int = 10,
         runner: Runner = run_process,
+        transcoder: Transcoder = transcode_for_telegram,
     ) -> None:
         self._max_download_bytes = max_download_bytes
         self._timeout_seconds = timeout_seconds
         self._cookies_file = cookies_file
         self._max_items = max_items
         self._runner = runner
+        self._transcoder = transcoder
 
     @asynccontextmanager
     async def fetch(self, url: str, job_id: str) -> AsyncIterator[DownloadResult]:
@@ -120,12 +224,29 @@ class Downloader:
                         ),
                         self._timeout_seconds,
                     )
+                    await self._normalize_videos(workdir)
             except TimeoutError as exc:
                 raise TimeoutServiceError from exc
             result = self._collect_result(workdir)
             yield result
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    async def _normalize_videos(self, workdir: Path) -> None:
+        sources = await asyncio.to_thread(_video_paths, workdir)
+        for source in sources:
+            temporary = source.with_name(f"{source.stem}.normalized.mp4")
+            final = source.with_suffix(".mp4")
+            try:
+                await self._transcoder(
+                    source,
+                    temporary,
+                    self._timeout_seconds,
+                    self._max_download_bytes,
+                )
+                await asyncio.to_thread(_install_transcoded_video, source, temporary, final)
+            finally:
+                await asyncio.to_thread(temporary.unlink, missing_ok=True)
 
     async def _copy_cookies(self, workdir: Path) -> Path | None:
         if self._cookies_file is None:
