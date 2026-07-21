@@ -8,5 +8,7 @@ tests
 downloads
 secrets
 data
+logs
+.run
 *.sqlite3*
 *.cookies.txt

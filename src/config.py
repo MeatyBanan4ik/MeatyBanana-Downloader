@@ -25,6 +25,15 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
+def _boolean(env: Mapping[str, str], name: str, default: bool) -> bool:
+    raw = env.get(name, str(default)).strip().lower()
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigError(f"{name} должен быть true или false")
+
+
 def _public_webui_url(raw: str | None) -> str | None:
     value = (raw or "").strip().rstrip("/")
     if not value:
@@ -96,6 +105,7 @@ class Settings:
     database_file: Path
     legacy_allowlist_file: Path | None
     inline_cache_chat_id: int | str
+    webui_enabled: bool
     webui_host: str
     webui_port: int
     webui_public_url: str | None
@@ -117,6 +127,7 @@ class Settings:
             raise ConfigError("LOG_LEVEL содержит неизвестный уровень")
 
         cookies_raw = values.get("COOKIES_FILE", "").strip()
+        webui_public_url = _public_webui_url(values.get("WEBUI_PUBLIC_URL"))
         return cls(
             bot_token=token,
             allowed_user_ids=_allowed_users(values.get("ALLOWED_USER_IDS")),
@@ -131,8 +142,9 @@ class Settings:
                 values.get("ALLOWLIST_FILE"), "data/allowlist.json"
             ),
             inline_cache_chat_id=_cache_chat_id(values.get("INLINE_CACHE_CHAT_ID")),
+            webui_enabled=_boolean(values, "WEBUI_ENABLED", False) or webui_public_url is not None,
             webui_host=values.get("WEBUI_HOST", "127.0.0.1").strip() or "127.0.0.1",
             webui_port=_positive_int(values, "WEBUI_PORT", 8080),
-            webui_public_url=_public_webui_url(values.get("WEBUI_PUBLIC_URL")),
+            webui_public_url=webui_public_url,
             log_level=log_level,
         )

@@ -44,7 +44,14 @@ async def main() -> None:
     dispatcher = Dispatcher()
     dispatcher.update.outer_middleware(DeduplicationMiddleware())
     dispatcher.include_router(
-        build_router(UrlValidator(), jobs, allowlist, settings.webui_public_url)
+        build_router(
+            UrlValidator(),
+            jobs,
+            allowlist,
+            settings.webui_public_url,
+            settings.webui_enabled,
+            settings.webui_port,
+        )
     )
     dispatcher.include_router(
         build_inline_router(
@@ -55,18 +62,25 @@ async def main() -> None:
     )
 
     bot = Bot(token=settings.bot_token)
-    webui = OwnerWebUI(
-        statistics,
-        allowlist,
-        settings.bot_token,
-        settings.webui_host,
-        settings.webui_port,
+    webui = (
+        OwnerWebUI(
+            statistics,
+            allowlist,
+            settings.bot_token,
+            settings.webui_host,
+            settings.webui_port,
+            require_telegram_auth=settings.webui_public_url is not None,
+        )
+        if settings.webui_enabled
+        else None
     )
     try:
-        await webui.start()
+        if webui is not None:
+            await webui.start()
         await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
     finally:
-        await webui.stop()
+        if webui is not None:
+            await webui.stop()
         await bot.session.close()
 
 

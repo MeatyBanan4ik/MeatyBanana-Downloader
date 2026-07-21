@@ -73,6 +73,8 @@ def build_router(
     jobs: JobService,
     allowlist: AllowlistService,
     webui_public_url: str | None = None,
+    webui_enabled: bool = False,
+    webui_port: int = 8080,
 ) -> Router:
     router = Router(name=__name__)
 
@@ -140,7 +142,13 @@ def build_router(
             await message.answer(exc.user_message)
             return
         if not webui_public_url:
-            await message.answer("Задайте WEBUI_PUBLIC_URL с публичным HTTPS-адресом.")
+            if webui_enabled:
+                await message.answer(
+                    f"WebUI работает локально: http://localhost:{webui_port}\n"
+                    "Откройте этот адрес в браузере на машине с ботом."
+                )
+            else:
+                await message.answer("WebUI выключен. Задайте WEBUI_ENABLED=true в .env.")
             return
         markup = InlineKeyboardMarkup(
             inline_keyboard=[

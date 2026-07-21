@@ -36,8 +36,18 @@ def test_webui_requires_https_public_url() -> None:
         {"BOT_TOKEN": "token", "WEBUI_PUBLIC_URL": "https://bot.example.com/"}
     )
     assert settings.webui_public_url == "https://bot.example.com"
+    assert settings.webui_enabled is True
 
     with pytest.raises(ConfigError):
         Settings.from_env(
             {"BOT_TOKEN": "token", "WEBUI_PUBLIC_URL": "https://bot.example.com/admin"}
         )
+
+
+def test_webui_is_optional_and_can_be_enabled_locally() -> None:
+    disabled = Settings.from_env({"BOT_TOKEN": "token"})
+    enabled = Settings.from_env({"BOT_TOKEN": "token", "WEBUI_ENABLED": "true"})
+
+    assert disabled.webui_enabled is False
+    assert enabled.webui_enabled is True
+    assert enabled.webui_public_url is None

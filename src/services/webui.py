@@ -62,12 +62,15 @@ class OwnerWebUI:
         bot_token: str,
         host: str,
         port: int,
+        *,
+        require_telegram_auth: bool = True,
     ) -> None:
         self._statistics = statistics
         self._allowlist = allowlist
         self._bot_token = bot_token
         self._host = host
         self._port = port
+        self._require_telegram_auth = require_telegram_auth
         self._runner: web.AppRunner | None = None
 
     async def start(self) -> None:
@@ -90,6 +93,8 @@ class OwnerWebUI:
             await self._runner.cleanup()
 
     async def _authorize(self, request: web.Request) -> None:
+        if not self._require_telegram_auth:
+            return
         init_data = request.headers.get("X-Telegram-Init-Data", "")
         if validate_telegram_init_data(init_data, self._bot_token) != OWNER_USER_ID:
             raise web.HTTPUnauthorized(text="owner authorization required")
