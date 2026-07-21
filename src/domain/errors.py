@@ -20,6 +20,13 @@ class AllowlistPersistenceError(ServiceError):
     user_message = "Не удалось сохранить белый список. Проверьте каталог данных бота."
 
 
+class CookieConfigurationError(ServiceError):
+    user_message = (
+        "Не удалось прочитать Instagram cookies. Проверьте COOKIES_FILE, имя файла "
+        "и формат Netscape cookies.txt."
+    )
+
+
 class InvalidUrlError(ServiceError):
     user_message = "Отправьте одну корректную ссылку на Instagram или TikTok."
 

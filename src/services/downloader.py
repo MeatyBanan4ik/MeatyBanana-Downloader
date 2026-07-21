@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from src.domain import (
+    CookieConfigurationError,
     DownloadLimitError,
     DownloadResult,
     MediaFile,
@@ -102,16 +103,21 @@ class Downloader:
     async def fetch(self, url: str, job_id: str) -> AsyncIterator[DownloadResult]:
         workdir = Path(tempfile.mkdtemp(prefix=f"social-bot-{job_id}-"))
         try:
+            job_cookies = await self._copy_cookies(workdir)
             try:
                 async with asyncio.timeout(self._timeout_seconds):
                     metadata_result = await self._runner(
-                        self._build_arguments(url, workdir, metadata_only=True),
+                        self._build_arguments(
+                            url, workdir, metadata_only=True, cookies_file=job_cookies
+                        ),
                         self._timeout_seconds,
                     )
                     if metadata_result.returncode != 0:
                         self._raise_for_failure(metadata_result.stderr)
                     await self._runner(
-                        self._build_arguments(url, workdir, metadata_only=False),
+                        self._build_arguments(
+                            url, workdir, metadata_only=False, cookies_file=job_cookies
+                        ),
                         self._timeout_seconds,
                     )
             except TimeoutError as exc:
@@ -121,7 +127,25 @@ class Downloader:
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
-    def _build_arguments(self, url: str, workdir: Path, *, metadata_only: bool) -> list[str]:
+    async def _copy_cookies(self, workdir: Path) -> Path | None:
+        if self._cookies_file is None:
+            return None
+        destination = workdir / "cookies.txt"
+        try:
+            await asyncio.to_thread(shutil.copyfile, self._cookies_file, destination)
+            await asyncio.to_thread(destination.chmod, 0o600)
+        except OSError as exc:
+            raise CookieConfigurationError from exc
+        return destination
+
+    def _build_arguments(
+        self,
+        url: str,
+        workdir: Path,
+        *,
+        metadata_only: bool,
+        cookies_file: Path | None = None,
+    ) -> list[str]:
         arguments = [
             sys.executable,
             "-m",
@@ -157,8 +181,9 @@ class Downloader:
             arguments.extend(("--ignore-errors", "--no-write-info-json"))
         if "instagram.com/" in url or "instagr.am/" in url:
             arguments.extend(("--impersonate", "chrome"))
-        if self._cookies_file is not None:
-            arguments.extend(("--cookies", str(self._cookies_file)))
+        selected_cookies = cookies_file or self._cookies_file
+        if selected_cookies is not None:
+            arguments.extend(("--cookies", str(selected_cookies)))
         arguments.append(url)
         return arguments
 
@@ -227,6 +252,18 @@ class Downloader:
     @staticmethod
     def _raise_for_failure(stderr: str) -> None:
         message = stderr.casefold()
+        if any(
+            token in message
+            for token in (
+                "unable to load cookies",
+                "failed to load cookies",
+                "does not look like a netscape format",
+                "failed to parse cookies",
+                "could not open cookie file",
+                "permission denied: cookies",
+            )
+        ):
+            raise CookieConfigurationError
         if "max-filesize" in message or "larger than max-filesize" in message:
             raise DownloadLimitError
         if any(

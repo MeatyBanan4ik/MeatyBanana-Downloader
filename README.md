@@ -190,6 +190,26 @@ docker compose up --build -d
 которую сам аккаунт не может открыть. Файл `secrets/` исключён из Git и монтируется в
 контейнер только для чтения.
 
+#### Проверка cookies внутри Docker
+
+Имя в `.env` должно в точности совпадать с именем файла на хосте:
+
+```text
+secrets/instagram_cookies.txt
+COOKIES_FILE=/run/secrets/instagram_cookies.txt
+```
+
+Проверьте, что контейнер видит файл и заголовок Netscape, не выводя сами cookies:
+
+```bash
+docker compose exec bot sh -c 'test -r "$COOKIES_FILE" && echo "cookies readable"'
+docker compose exec bot sh -c 'head -n 1 "$COOKIES_FILE"'
+```
+
+Первая команда должна вывести `cookies readable`, вторая — `# Netscape HTTP Cookie File`
+или `# HTTP Cookie File`. Бот копирует read-only secret во временный каталог каждого
+задания, потому что `yt-dlp` обновляет cookie jar во время работы.
+
 ## Проверка
 
 Обычные тесты не обращаются к Instagram, TikTok или Telegram:

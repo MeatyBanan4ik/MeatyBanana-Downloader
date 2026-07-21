@@ -67,3 +67,33 @@ def test_audience_restriction_has_specific_error() -> None:
             "ERROR: This content isn't available to everyone: "
             "It can't be seen by certain audiences."
         )
+
+
+@pytest.mark.asyncio
+async def test_copies_read_only_cookie_source_into_job_directory(tmp_path: Path) -> None:
+    cookie_source = tmp_path / "instagram.txt"
+    cookie_source.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    cookie_arguments: list[Path] = []
+
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        workdir = Path(arguments[arguments.index("--paths") + 1])
+        cookie_path = Path(arguments[arguments.index("--cookies") + 1])
+        cookie_arguments.append(cookie_path)
+        assert cookie_path.parent == workdir
+        if "--skip-download" in arguments:
+            (workdir / "000-id.mp4").write_bytes(b"video")
+            (workdir / "000-id.info.json").write_text("{}", encoding="utf-8")
+        return ProcessResult(0, "", "")
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        cookies_file=cookie_source,
+        runner=runner,
+    )
+
+    async with downloader.fetch("https://example.invalid", "job"):
+        pass
+
+    assert len(cookie_arguments) == 2
+    assert all(not path.exists() for path in cookie_arguments)
