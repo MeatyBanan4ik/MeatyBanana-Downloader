@@ -7,6 +7,7 @@ def test_owner_is_allowed_by_default() -> None:
     settings = Settings.from_env({"BOT_TOKEN": "token"})
 
     assert settings.allowed_user_ids == frozenset({OWNER_USER_ID})
+    assert settings.max_download_mb == 200
 
 
 def test_owner_remains_allowed_with_custom_allowlist() -> None:

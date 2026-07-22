@@ -23,6 +23,7 @@ from src.domain import (
     TimeoutServiceError,
     UnsupportedResourceError,
 )
+from src.services.video_compressor import transcode_for_telegram
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".mov", ".webm", ".m4v"})
 PHOTO_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
@@ -46,13 +47,6 @@ def _downloaded_size(directory: Path) -> int:
     return total
 
 
-def _file_size(path: Path) -> int | None:
-    try:
-        return path.stat().st_size if path.is_file() else None
-    except OSError:
-        return None
-
-
 def _video_paths(directory: Path) -> list[Path]:
     return [
         path
@@ -65,38 +59,6 @@ def _install_transcoded_video(source: Path, temporary: Path, final: Path) -> Non
     if source != final:
         source.unlink()
     temporary.replace(final)
-
-
-def _transcode_arguments(source: Path, destination: Path) -> list[str]:
-    return [
-        "ffmpeg",
-        "-nostdin",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-y",
-        "-i",
-        str(source),
-        "-map",
-        "0:v:0",
-        "-map",
-        "0:a:0?",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "18",
-        "-vf",
-        "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-movflags",
-        "+faststart",
-        str(destination),
-    ]
 
 
 async def run_process(arguments: list[str], timeout_seconds: int) -> ProcessResult:
@@ -135,54 +97,6 @@ async def run_process(arguments: list[str], timeout_seconds: int) -> ProcessResu
         stdout=stdout.decode("utf-8", errors="replace")[-16_000:],
         stderr=stderr.decode("utf-8", errors="replace")[-16_000:],
     )
-
-
-async def transcode_for_telegram(
-    source: Path,
-    destination: Path,
-    timeout_seconds: int,
-    max_bytes: int,
-) -> None:
-    arguments = _transcode_arguments(source, destination)
-    try:
-        process = await asyncio.create_subprocess_exec(
-            *arguments,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except OSError as exc:
-        raise ServiceError from exc
-
-    communicate = asyncio.create_task(process.communicate())
-    try:
-        async with asyncio.timeout(timeout_seconds):
-            while not communicate.done():
-                output_size = await asyncio.to_thread(_file_size, destination)
-                if output_size is not None and output_size > max_bytes:
-                    process.kill()
-                    await communicate
-                    raise DownloadLimitError
-                try:
-                    await asyncio.wait_for(asyncio.shield(communicate), timeout=0.2)
-                except TimeoutError:
-                    continue
-            _, stderr = await communicate
-    except TimeoutError as exc:
-        if process.returncode is None:
-            process.kill()
-        await communicate
-        raise TimeoutServiceError from exc
-    except asyncio.CancelledError:
-        if process.returncode is None:
-            process.kill()
-        await communicate
-        raise
-
-    if process.returncode != 0:
-        raise ServiceError(stderr.decode("utf-8", errors="replace")[-16_000:])
-    output_size = await asyncio.to_thread(_file_size, destination)
-    if output_size is None or output_size > max_bytes:
-        raise DownloadLimitError
 
 
 class Downloader:

@@ -12,6 +12,7 @@ post/reel, TikTok video/slideshow, YouTube Shorts и Facebook post/reel. Бот 
 - Instagram posts/reels, TikTok videos/photo posts, YouTube Shorts и Facebook
   posts/reels в пределах поддержки `yt-dlp`;
 - преобразование видео в совместимый с Telegram и iPhone MP4 (H.264/AAC, `yuv420p`);
+- автоматический расчёт битрейта и двухпроходное сжатие видео под лимит Bot API 50 МБ;
 - видео, фотографии, альбомы до 10 элементов и текст публикации;
 - ограничение размера, времени и числа параллельных заданий;
 - гарантированная очистка отдельного временного каталога после успеха или ошибки;
@@ -232,7 +233,7 @@ python -m src.bot
 |---|---:|---|
 | `BOT_TOKEN` | — | Обязательный Telegram bot token |
 | `ALLOWED_USER_IDS` | `214580153` | Дополнительные ID через запятую; `214580153` разрешён всегда |
-| `MAX_DOWNLOAD_MB` | `50` | Общий предел размера результата |
+| `MAX_DOWNLOAD_MB` | `200` | Общий предел исходной загрузки; видео автоматически сжимается до лимита Telegram 50 МБ |
 | `MAX_CONCURRENT_JOBS` | `2` | Число одновременных загрузок |
 | `DOWNLOAD_TIMEOUT_SECONDS` | `120` | Общий timeout задания |
 | `COOKIES_FILE` | — | Необязательный локальный cookies-файл владельца |

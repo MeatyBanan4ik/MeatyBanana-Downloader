@@ -3,8 +3,16 @@ from pathlib import Path
 
 import pytest
 
+import src.services.video_compressor as compressor_module
 from src.domain import PostRestrictedError
-from src.services.downloader import Downloader, ProcessResult, _transcode_arguments
+from src.services.downloader import Downloader, ProcessResult
+from src.services.video_compressor import (
+    TELEGRAM_BOT_UPLOAD_LIMIT_BYTES,
+    TELEGRAM_VIDEO_TARGET_BYTES,
+    _target_bitrates,
+    _transcode_arguments,
+    transcode_for_telegram,
+)
 
 
 def copy_file(source: Path, destination: Path) -> None:
@@ -23,6 +31,87 @@ def test_transcode_uses_iphone_compatible_mp4_codecs() -> None:
     assert "format=yuv420p" in arguments[arguments.index("-vf") + 1]
     assert arguments[arguments.index("-movflags") + 1] == "+faststart"
     assert arguments[-1] == "output.mp4"
+
+
+def test_target_bitrate_reserves_space_for_the_mp4_container() -> None:
+    duration = 60.0
+
+    video_bitrate, audio_bitrate = _target_bitrates(duration, TELEGRAM_VIDEO_TARGET_BYTES)
+
+    estimated_payload = (video_bitrate + audio_bitrate) * duration / 8
+    assert estimated_payload <= TELEGRAM_VIDEO_TARGET_BYTES * 0.98
+    assert audio_bitrate == 128_000
+
+
+@pytest.mark.asyncio
+async def test_large_video_uses_calculated_two_pass_bitrate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.mp4"
+    destination = tmp_path / "output.mp4"
+    with source.open("wb") as stream:
+        stream.truncate(TELEGRAM_VIDEO_TARGET_BYTES + 1)
+    calls: list[list[str]] = []
+
+    async def probe_duration(_source: Path) -> float:
+        return 100.0
+
+    async def run_ffmpeg(
+        arguments: list[str],
+        output_path: Path | None = None,
+        max_output_bytes: int | None = None,
+    ) -> None:
+        calls.append(arguments)
+        if output_path is not None:
+            await asyncio.to_thread(output_path.write_bytes, b"compressed")
+            assert max_output_bytes == TELEGRAM_BOT_UPLOAD_LIMIT_BYTES
+
+    monkeypatch.setattr(compressor_module, "_probe_duration", probe_duration)
+    monkeypatch.setattr(compressor_module, "_run_ffmpeg", run_ffmpeg)
+
+    await transcode_for_telegram(
+        source,
+        destination,
+        timeout_seconds=5,
+        max_bytes=200_000_000,
+    )
+
+    assert len(calls) == 2
+    assert calls[0][calls[0].index("-pass") + 1] == "1"
+    assert calls[1][calls[1].index("-pass") + 1] == "2"
+    expected_video_bitrate, _ = _target_bitrates(100.0, TELEGRAM_VIDEO_TARGET_BYTES)
+    assert calls[1][calls[1].index("-b:v") + 1] == str(expected_video_bitrate)
+
+
+@pytest.mark.asyncio
+async def test_small_video_keeps_quality_mode_without_probing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.mp4"
+    destination = tmp_path / "output.mp4"
+    source.write_bytes(b"small video")
+    calls: list[list[str]] = []
+
+    async def run_ffmpeg(
+        arguments: list[str],
+        output_path: Path | None = None,
+        max_output_bytes: int | None = None,
+    ) -> None:
+        calls.append(arguments)
+        assert output_path is destination
+        assert max_output_bytes < TELEGRAM_BOT_UPLOAD_LIMIT_BYTES
+        await asyncio.to_thread(destination.write_bytes, b"normalized")
+
+    async def unexpected_probe(_source: Path) -> float:
+        raise AssertionError("small videos must not be probed for size compression")
+
+    monkeypatch.setattr(compressor_module, "_probe_duration", unexpected_probe)
+    monkeypatch.setattr(compressor_module, "_run_ffmpeg", run_ffmpeg)
+
+    await transcode_for_telegram(source, destination, timeout_seconds=5, max_bytes=200_000_000)
+
+    assert len(calls) == 1
+    assert calls[0][calls[0].index("-crf") + 1] == "18"
 
 
 @pytest.mark.asyncio

@@ -138,7 +138,7 @@ class Settings:
         return cls(
             bot_token=token,
             allowed_user_ids=_allowed_users(values.get("ALLOWED_USER_IDS")),
-            max_download_mb=_positive_int(values, "MAX_DOWNLOAD_MB", 50),
+            max_download_mb=_positive_int(values, "MAX_DOWNLOAD_MB", 200),
             max_concurrent_jobs=_positive_int(values, "MAX_CONCURRENT_JOBS", 2),
             download_timeout_seconds=_positive_int(values, "DOWNLOAD_TIMEOUT_SECONDS", 120),
             cookies_file=Path(cookies_raw) if cookies_raw else None,
