@@ -28,7 +28,10 @@ def test_transcode_uses_iphone_compatible_mp4_codecs() -> None:
 
     assert arguments[arguments.index("-c:v") + 1] == "libx264"
     assert arguments[arguments.index("-c:a") + 1] == "aac"
-    assert "format=yuv420p" in arguments[arguments.index("-vf") + 1]
+    video_filter = arguments[arguments.index("-vf") + 1]
+    assert "iw*sar" in video_filter
+    assert "setsar=1" in video_filter
+    assert "format=yuv420p" in video_filter
     assert arguments[arguments.index("-movflags") + 1] == "+faststart"
     assert arguments[-1] == "output.mp4"
 

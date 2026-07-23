@@ -43,7 +43,7 @@ def _video_arguments(source: Path) -> list[str]:
         "-preset",
         "veryfast",
         "-vf",
-        "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
+        ("scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p"),
     ]
 
 
