@@ -50,7 +50,13 @@ class MediaSender:
         if media.kind is MediaKind.PHOTO:
             await message.answer_photo(source, caption=caption)
         else:
-            await message.answer_video(source, caption=caption, supports_streaming=True)
+            await message.answer_video(
+                source,
+                caption=caption,
+                width=media.width,
+                height=media.height,
+                supports_streaming=True,
+            )
 
     @staticmethod
     async def _send_album(
@@ -62,5 +68,10 @@ class MediaSender:
             if item.kind is MediaKind.PHOTO:
                 group.add_photo(media=source)
             else:
-                group.add_video(media=source, supports_streaming=True)
+                group.add_video(
+                    media=source,
+                    width=item.width,
+                    height=item.height,
+                    supports_streaming=True,
+                )
         await message.answer_media_group(media=group.build())

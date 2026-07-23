@@ -38,6 +38,8 @@ class InlineMediaService:
                         self._cache_chat_id,
                         FSInputFile(item.path),
                         disable_notification=True,
+                        width=item.width,
+                        height=item.height,
                         supports_streaming=True,
                     )
                     if cached_message.video is None:
@@ -45,6 +47,8 @@ class InlineMediaService:
                     media = InputMediaVideo(
                         media=cached_message.video.file_id,
                         caption=caption,
+                        width=item.width,
+                        height=item.height,
                         supports_streaming=True,
                     )
                 else:

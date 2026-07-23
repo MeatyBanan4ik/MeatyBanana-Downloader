@@ -226,7 +226,12 @@ async def test_normalizes_downloaded_video_to_iphone_compatible_mp4() -> None:
 
     async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
         directory = Path(arguments[arguments.index("--paths") + 1])
-        if "--skip-download" not in arguments:
+        if "--skip-download" in arguments:
+            (directory / "000-id.info.json").write_text(
+                '{"formats":[{"width":720,"height":1280}]}',
+                encoding="utf-8",
+            )
+        else:
             (directory / "000-id.webm").write_bytes(b"source-video")
         return ProcessResult(0, "", "")
 
@@ -250,6 +255,8 @@ async def test_normalizes_downloaded_video_to_iphone_compatible_mp4() -> None:
         source_exists = await asyncio.to_thread(result.media[0].path.with_suffix(".webm").exists)
         assert content == b"iphone-compatible-mp4"
         assert not source_exists
+        assert result.media[0].width == 720
+        assert result.media[0].height == 1280
 
     assert len(transcode_calls) == 1
     source, destination, timeout, max_bytes = transcode_calls[0]
@@ -257,3 +264,16 @@ async def test_normalizes_downloaded_video_to_iphone_compatible_mp4() -> None:
     assert destination.name.endswith(".normalized.mp4")
     assert timeout == 7
     assert max_bytes == 100
+
+
+def test_uses_largest_known_video_dimensions_for_telegram() -> None:
+    info = {
+        "formats": [
+            {"width": 360, "height": 640},
+            {"width": None, "height": None},
+            {"width": 1080, "height": 1920},
+            {"width": 720, "height": 1280},
+        ]
+    }
+
+    assert Downloader._video_dimensions(info) == (1080, 1920)

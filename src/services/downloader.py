@@ -242,7 +242,19 @@ class Downloader:
                 continue
             size = path.stat().st_size
             total_size += size
-            media.append(MediaFile(path=path, kind=kind, size=size))
+            width: int | None = None
+            height: int | None = None
+            if kind is MediaKind.VIDEO:
+                width, height = self._video_dimensions(info_by_stem.get(path.stem, {}))
+            media.append(
+                MediaFile(
+                    path=path,
+                    kind=kind,
+                    size=size,
+                    width=width,
+                    height=height,
+                )
+            )
 
         if not media:
             raise UnsupportedResourceError
@@ -261,6 +273,42 @@ class Downloader:
             if isinstance(value, dict):
                 result[info_path.name.removesuffix(".info.json")] = value
         return result
+
+    @staticmethod
+    def _video_dimensions(info: dict[str, object]) -> tuple[int | None, int | None]:
+        def dimensions(value: object) -> tuple[int, int] | None:
+            if not isinstance(value, dict):
+                return None
+            width = value.get("width")
+            height = value.get("height")
+            if (
+                isinstance(width, int)
+                and not isinstance(width, bool)
+                and width > 0
+                and isinstance(height, int)
+                and not isinstance(height, bool)
+                and height > 0
+            ):
+                return width, height
+            return None
+
+        direct = dimensions(info)
+        if direct is not None:
+            return direct
+
+        candidates: list[tuple[int, int]] = []
+        for key in ("requested_downloads", "requested_formats", "formats"):
+            values = info.get(key)
+            if not isinstance(values, list):
+                continue
+            for value in values:
+                candidate = dimensions(value)
+                if candidate is not None:
+                    candidates.append(candidate)
+
+        if not candidates:
+            return None, None
+        return max(candidates, key=lambda item: item[0] * item[1])
 
     @staticmethod
     def _is_instagram_photo(

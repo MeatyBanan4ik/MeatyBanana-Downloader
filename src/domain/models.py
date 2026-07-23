@@ -15,6 +15,8 @@ class MediaFile:
     path: Path
     kind: MediaKind
     size: int
+    width: int | None = None
+    height: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
