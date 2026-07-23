@@ -12,8 +12,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY yt_dlp_plugins ./yt_dlp_plugins
 RUN python -m pip install .
 
 USER bot
 CMD ["python", "-m", "src.bot"]
-

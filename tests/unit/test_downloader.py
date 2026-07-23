@@ -171,6 +171,30 @@ async def test_treats_instagram_thumbnail_without_video_formats_as_photo() -> No
         assert result.media[0].kind == "photo"
 
 
+@pytest.mark.asyncio
+async def test_treats_tiktok_photo_extractor_download_as_photo() -> None:
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        directory = Path(arguments[arguments.index("--paths") + 1])
+        if "--skip-download" in arguments:
+            (directory / "001-photo.jpeg").write_bytes(b"image")
+            (directory / "001-photo.info.json").write_text(
+                '{"extractor_key":"TikTokPhoto", "formats":[{"url":"https://cdn.example"}]}',
+                encoding="utf-8",
+            )
+        return ProcessResult(0, "", "")
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+    )
+
+    async with downloader.fetch("https://www.tiktok.com/@author/photo/123", "job") as result:
+        assert len(result.media) == 1
+        assert result.media[0].kind == "photo"
+
+
 def test_instagram_uses_browser_impersonation() -> None:
     downloader = Downloader(max_download_bytes=100, timeout_seconds=1)
 

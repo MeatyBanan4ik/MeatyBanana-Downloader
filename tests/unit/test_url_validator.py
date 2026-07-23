@@ -27,6 +27,15 @@ async def test_accepts_tiktok_video() -> None:
 
 
 @pytest.mark.asyncio
+async def test_accepts_tiktok_photo_post() -> None:
+    validator = UrlValidator(resolver=public_resolver)
+
+    result = await validator.resolve("https://www.tiktok.com/@author/photo/123456789")
+
+    assert result.endswith("/@author/photo/123456789")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("url", "platform"),
     [

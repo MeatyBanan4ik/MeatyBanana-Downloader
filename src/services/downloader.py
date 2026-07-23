@@ -234,7 +234,7 @@ class Downloader:
             suffix = path.suffix.lower()
             if suffix in VIDEO_EXTENSIONS:
                 kind = MediaKind.VIDEO
-            elif suffix in PHOTO_EXTENSIONS and self._is_instagram_photo(
+            elif suffix in PHOTO_EXTENSIONS and self._is_downloaded_photo(
                 path.stem, video_stems, info_by_stem
             ):
                 kind = MediaKind.PHOTO
@@ -311,7 +311,7 @@ class Downloader:
         return max(candidates, key=lambda item: item[0] * item[1])
 
     @staticmethod
-    def _is_instagram_photo(
+    def _is_downloaded_photo(
         stem: str, video_stems: set[str], info_by_stem: dict[str, dict[str, object]]
     ) -> bool:
         if stem in video_stems:
@@ -319,7 +319,9 @@ class Downloader:
         info = info_by_stem.get(stem, {})
         extractor = str(info.get("extractor_key", "")).casefold()
         formats = info.get("formats")
-        return extractor.startswith("instagram") and not formats
+        return extractor.startswith("tiktokphoto") or (
+            extractor.startswith("instagram") and not formats
+        )
 
     @staticmethod
     def _read_description(workdir: Path) -> str | None:
