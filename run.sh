@@ -52,6 +52,8 @@ load_environment() {
     export DATABASE_FILE="${DATABASE_FILE:-$ROOT_DIR/data/bot.sqlite3}"
     # Приложение само обрезает этот файл, когда он превышает LOG_MAX_MB (по умолчанию 1 МБ).
     export LOG_FILE="$LOG_FILE"
+    # Автообновление предназначено для локального запуска из Git через run.sh.
+    export AUTO_UPDATE_ENABLED="${AUTO_UPDATE_ENABLED:-true}"
     # Локально нет проброса портов, поэтому WebUI слушает прямо на WEBUI_PUBLISHED_PORT
     # (в Docker это порт хоста). Сам запуск WebUI по-прежнему включает WEBUI_ENABLED.
     export WEBUI_PORT="${WEBUI_PUBLISHED_PORT:-${WEBUI_PORT:-8080}}"

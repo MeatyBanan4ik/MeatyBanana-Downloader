@@ -112,6 +112,8 @@ class Settings:
     log_level: str
     log_file: Path | None
     log_max_mb: int
+    auto_update_enabled: bool
+    auto_update_interval_seconds: int
 
     @property
     def max_download_bytes(self) -> int:
@@ -156,4 +158,6 @@ class Settings:
             log_level=log_level,
             log_file=Path(log_file_raw) if log_file_raw else None,
             log_max_mb=_positive_int(values, "LOG_MAX_MB", 1),
+            auto_update_enabled=_boolean(values, "AUTO_UPDATE_ENABLED", False),
+            auto_update_interval_seconds=_positive_int(values, "AUTO_UPDATE_INTERVAL_SECONDS", 120),
         )

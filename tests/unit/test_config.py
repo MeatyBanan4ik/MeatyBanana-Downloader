@@ -29,6 +29,22 @@ def test_inline_cache_defaults_to_owner_and_accepts_channel() -> None:
     assert channel.inline_cache_chat_id == -1001234567890
 
 
+def test_auto_update_defaults_and_overrides() -> None:
+    default = Settings.from_env({"BOT_TOKEN": "token"})
+    custom = Settings.from_env(
+        {
+            "BOT_TOKEN": "token",
+            "AUTO_UPDATE_ENABLED": "true",
+            "AUTO_UPDATE_INTERVAL_SECONDS": "300",
+        }
+    )
+
+    assert default.auto_update_enabled is False
+    assert default.auto_update_interval_seconds == 120
+    assert custom.auto_update_enabled is True
+    assert custom.auto_update_interval_seconds == 300
+
+
 def test_webui_requires_https_public_url() -> None:
     with pytest.raises(ConfigError):
         Settings.from_env({"BOT_TOKEN": "token", "WEBUI_PUBLIC_URL": "http://example.com"})
