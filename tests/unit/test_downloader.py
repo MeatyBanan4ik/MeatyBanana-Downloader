@@ -205,6 +205,26 @@ def test_instagram_uses_browser_impersonation() -> None:
     assert arguments[arguments.index("--impersonate") + 1] == "chrome"
 
 
+def test_tiktok_video_download_prefers_variant_with_muxed_audio() -> None:
+    downloader = Downloader(max_download_bytes=100, timeout_seconds=1)
+
+    arguments = downloader._build_arguments(
+        "https://www.tiktok.com/@author/video/123", Path("tmp"), metadata_only=False
+    )
+
+    assert arguments[arguments.index("--format") + 1] == "download/download_addr/best"
+
+
+def test_tiktok_metadata_probe_does_not_restrict_format() -> None:
+    downloader = Downloader(max_download_bytes=100, timeout_seconds=1)
+
+    arguments = downloader._build_arguments(
+        "https://www.tiktok.com/@author/video/123", Path("tmp"), metadata_only=True
+    )
+
+    assert "--format" not in arguments
+
+
 def test_audience_restriction_has_specific_error() -> None:
     with pytest.raises(PostRestrictedError):
         Downloader._raise_for_failure(

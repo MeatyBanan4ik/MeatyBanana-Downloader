@@ -27,6 +27,7 @@ from src.services.video_compressor import transcode_for_telegram
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".mov", ".webm", ".m4v"})
 PHOTO_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+TIKTOK_VIDEO_FORMAT = "download/download_addr/best"
 Runner = Callable[[list[str], int], Awaitable["ProcessResult"]]
 Transcoder = Callable[[Path, Path, int, int], Awaitable[None]]
 
@@ -214,6 +215,10 @@ class Downloader:
             # A carousel may mix videos and photos. Photos have no downloadable video
             # format in yt-dlp, so continue with the remaining video entries.
             arguments.extend(("--ignore-errors", "--no-write-info-json"))
+            if "tiktok.com/" in url and "/video/" in url:
+                # TikTok sometimes labels high-resolution video-only variants as AAC.
+                # Its download variant contains the muxed audio track in those cases.
+                arguments.extend(("--format", TIKTOK_VIDEO_FORMAT))
         if any(
             host in url for host in ("instagram.com/", "instagr.am/", "facebook.com/", "fb.watch/")
         ):
