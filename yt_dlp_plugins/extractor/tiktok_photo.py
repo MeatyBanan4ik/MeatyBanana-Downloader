@@ -3,8 +3,10 @@ from __future__ import annotations
 from yt_dlp.extractor.tiktok import TikTokBaseIE
 from yt_dlp.utils import ExtractorError, determine_ext, traverse_obj, url_or_none
 
+from yt_dlp_plugins.extractor.tiktok_mirror import MIRROR_API, TikTokMirrorMixin
 
-class TikTokPhotoIE(TikTokBaseIE):
+
+class TikTokPhotoIE(TikTokMirrorMixin, TikTokBaseIE):
     """Extract every image from a public TikTok photo post."""
 
     IE_NAME = "tiktok:photo"
@@ -14,6 +16,18 @@ class TikTokPhotoIE(TikTokBaseIE):
     )
 
     def _real_extract(self, url: str) -> dict[str, object]:
+        video_id, _user_id = self._match_valid_url(url).group("id", "user_id")
+        try:
+            return self._extract_photo_post(url)
+        except ExtractorError as error:
+            # Age gates, login walls and IP blocks all end up here; the mirror ignores them.
+            self.report_warning(f"{error}; retrying through the {MIRROR_API} mirror")
+            try:
+                return self._extract_from_mirror(url, video_id)
+            except ExtractorError:
+                raise error from None
+
+    def _extract_photo_post(self, url: str) -> dict[str, object]:
         video_id, user_id = self._match_valid_url(url).group("id", "user_id")
         webpage_url = self._create_url(user_id, video_id)
         post_data, status = self._extract_web_data_and_status(webpage_url, video_id)

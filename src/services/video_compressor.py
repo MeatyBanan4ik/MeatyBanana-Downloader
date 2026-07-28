@@ -192,6 +192,46 @@ async def _probe_duration(source: Path) -> float:
         raise ServiceError("ffprobe did not return the video duration") from exc
 
 
+async def probe_dimensions(source: Path) -> tuple[int | None, int | None]:
+    """Read the pixel size of a video, or (None, None) when ffprobe cannot tell."""
+    arguments = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=p=0:s=x",
+        str(source),
+    ]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *arguments,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError:
+        return None, None
+    try:
+        stdout, _stderr = await process.communicate()
+    except asyncio.CancelledError:
+        if process.returncode is None:
+            process.kill()
+        await process.communicate()
+        raise
+    if process.returncode != 0:
+        return None, None
+    try:
+        width, height = (int(value) for value in stdout.decode("ascii").strip().split("x"))
+    except (UnicodeDecodeError, ValueError):
+        return None, None
+    if width <= 0 or height <= 0:
+        return None, None
+    return width, height
+
+
 def _remove_passlogs(passlog: Path) -> None:
     for path in passlog.parent.glob(f"{passlog.name}*"):
         path.unlink(missing_ok=True)

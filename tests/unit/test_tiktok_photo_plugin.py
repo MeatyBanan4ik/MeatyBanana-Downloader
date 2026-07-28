@@ -60,6 +60,32 @@ def test_rejects_photo_post_without_images(monkeypatch: pytest.MonkeyPatch) -> N
         "_extract_web_data_and_status",
         lambda _url, _video_id: ({"desc": "Нет фото"}, 0),
     )
+    monkeypatch.setattr(extractor, "report_warning", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        extractor, "_download_json", lambda *_args, **_kwargs: {"code": -1, "msg": "not found"}
+    )
 
     with pytest.raises(ExtractorError, match="contains no downloadable images"):
         extractor._real_extract("https://www.tiktok.com/@author/photo/123456789")
+
+
+def test_unavailable_photo_post_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) -> None:
+    extractor = TikTokPhotoIE()
+    monkeypatch.setattr(
+        extractor,
+        "_extract_web_data_and_status",
+        lambda _url, _video_id: (None, 10204),
+    )
+    monkeypatch.setattr(extractor, "report_warning", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        extractor,
+        "_download_json",
+        lambda *_args, **_kwargs: {
+            "code": 0,
+            "data": {"title": "Фотопост", "images": ["https://cdn.example/1.jpeg"]},
+        },
+    )
+
+    result = extractor._real_extract("https://www.tiktok.com/@author/photo/123456789")
+
+    assert [entry["url"] for entry in result["entries"]] == ["https://cdn.example/1.jpeg"]

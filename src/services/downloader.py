@@ -7,7 +7,7 @@ import sys
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from src.domain import (
@@ -23,13 +23,14 @@ from src.domain import (
     TimeoutServiceError,
     UnsupportedResourceError,
 )
-from src.services.video_compressor import transcode_for_telegram
+from src.services.video_compressor import probe_dimensions, transcode_for_telegram
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".mov", ".webm", ".m4v"})
 PHOTO_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 TIKTOK_VIDEO_FORMAT = "download/download_addr/best"
 Runner = Callable[[list[str], int], Awaitable["ProcessResult"]]
 Transcoder = Callable[[Path, Path, int, int], Awaitable[None]]
+DimensionProber = Callable[[Path], Awaitable[tuple[int | None, int | None]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +111,7 @@ class Downloader:
         max_items: int = 10,
         runner: Runner = run_process,
         transcoder: Transcoder = transcode_for_telegram,
+        dimension_prober: DimensionProber = probe_dimensions,
     ) -> None:
         self._max_download_bytes = max_download_bytes
         self._timeout_seconds = timeout_seconds
@@ -117,6 +119,7 @@ class Downloader:
         self._max_items = max_items
         self._runner = runner
         self._transcoder = transcoder
+        self._dimension_prober = dimension_prober
 
     @asynccontextmanager
     async def fetch(self, url: str, job_id: str) -> AsyncIterator[DownloadResult]:
@@ -142,10 +145,22 @@ class Downloader:
                     await self._normalize_videos(workdir)
             except TimeoutError as exc:
                 raise TimeoutServiceError from exc
-            result = self._collect_result(workdir)
+            result = await self._fill_missing_dimensions(self._collect_result(workdir))
             yield result
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    async def _fill_missing_dimensions(self, result: DownloadResult) -> DownloadResult:
+        # Mirror-served posts carry no size metadata; without it Telegram guesses the
+        # aspect ratio and stretches the video on iPhone.
+        media = []
+        for item in result.media:
+            if item.kind is not MediaKind.VIDEO or (item.width and item.height):
+                media.append(item)
+                continue
+            width, height = await self._dimension_prober(item.path)
+            media.append(replace(item, width=width, height=height))
+        return replace(result, media=tuple(media))
 
     async def _normalize_videos(self, workdir: Path) -> None:
         sources = await asyncio.to_thread(_video_paths, workdir)
@@ -324,8 +339,15 @@ class Downloader:
         info = info_by_stem.get(stem, {})
         extractor = str(info.get("extractor_key", "")).casefold()
         formats = info.get("formats")
-        return extractor.startswith("tiktokphoto") or (
-            extractor.startswith("instagram") and not formats
+        return (
+            extractor.startswith("tiktokphoto")
+            # The mirror serves photo posts as image entries; anything else it returns is
+            # a video whose sibling image file is only a thumbnail.
+            or (
+                extractor.startswith("tiktokagegate")
+                and f".{str(info.get('ext', '')).casefold()}" in PHOTO_EXTENSIONS
+            )
+            or (extractor.startswith("instagram") and not formats)
         )
 
     @staticmethod
