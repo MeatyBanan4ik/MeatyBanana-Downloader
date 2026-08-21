@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import ipaddress
 import re
 import socket
@@ -31,8 +32,11 @@ FACEBOOK_HOSTS = frozenset(
 SHORT_HOSTS = frozenset({"instagr.am", "vm.tiktok.com", "vt.tiktok.com", "youtu.be", "fb.watch"})
 INSTAGRAM_PATH = re.compile(r"^/(?:p|reel|reels|tv)/[^/?#]+")
 INSTAGRAM_SHARE_PATH = re.compile(r"^/share/(?:p|reel)/[^/?#]+")
-# /stories/<автор>, /stories/<автор>/<id> и /stories/highlights/<id>.
+# /stories/<author>, /stories/<author>/<id> and /stories/highlights/<id>.
 INSTAGRAM_STORY_PATH = re.compile(r"^/stories/[^/?#]+(?:/\d+)?/?$")
+# The share button of a highlight hands out /s/<base64> instead of a story path.
+INSTAGRAM_SHORT_STORY_PATH = re.compile(r"^/s/([A-Za-z0-9_-]+)/?$")
+INSTAGRAM_HIGHLIGHT_PAYLOAD = re.compile(r"^highlight:(\d+)$")
 TIKTOK_PATH = re.compile(r"^/@[^/]+/(?:video|photo)/\d+")
 YOUTUBE_SHORTS_PATH = re.compile(r"^/shorts/[A-Za-z0-9_-]+")
 FACEBOOK_PATH = re.compile(
@@ -133,8 +137,29 @@ class UrlValidator:
             raise InvalidUrlError
         hostname = parsed.hostname.rstrip(".").lower()
         UrlValidator._platform(hostname)
+        share_target = UrlValidator._instagram_share_target(hostname, parsed.path)
+        if share_target is not None:
+            return share_target
         netloc = hostname if port is None else f"{hostname}:{port}"
         return urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", parsed.query, ""))
+
+    @staticmethod
+    def _instagram_share_target(hostname: str, path: str) -> str | None:
+        """Expand /s/<base64>: Instagram hides a highlight id there instead of a story path."""
+        if hostname not in INSTAGRAM_HOSTS:
+            return None
+        match = INSTAGRAM_SHORT_STORY_PATH.match(path)
+        if match is None:
+            return None
+        payload = match.group(1)
+        try:
+            decoded = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return None
+        highlight = INSTAGRAM_HIGHLIGHT_PAYLOAD.match(decoded)
+        if highlight is None:
+            return None
+        return f"https://www.instagram.com/stories/highlights/{highlight.group(1)}/"
 
     @staticmethod
     def _platform(hostname: str) -> str:

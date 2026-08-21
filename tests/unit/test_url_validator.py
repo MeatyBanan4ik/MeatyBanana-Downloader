@@ -144,3 +144,29 @@ async def test_rejects_links_that_are_not_a_story(url: str) -> None:
 
     with pytest.raises(UnsupportedResourceError):
         await validator.resolve(url)
+
+
+@pytest.mark.asyncio
+async def test_expands_instagram_highlight_share_link() -> None:
+    validator = UrlValidator(resolver=public_resolver)
+
+    result = await validator.resolve(
+        "https://www.instagram.com/s/aGlnaGxpZ2h0OjEyMzQ1Njc4OQ?igsh=abcdef"
+    )
+
+    assert result == "https://www.instagram.com/stories/highlights/123456789/"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.instagram.com/s/bm90LWEtaGlnaGxpZ2h0",
+        "https://www.instagram.com/s/%%%",
+    ],
+)
+async def test_rejects_share_links_without_a_highlight(url: str) -> None:
+    validator = UrlValidator(resolver=public_resolver)
+
+    with pytest.raises((UnsupportedResourceError, InvalidUrlError)):
+        await validator.resolve(url)

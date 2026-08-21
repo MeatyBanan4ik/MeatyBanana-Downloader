@@ -45,7 +45,9 @@ post/reel/сторис, TikTok video/slideshow, YouTube Shorts и Facebook post/
 
 - `https://www.instagram.com/stories/<автор>/<id>/` — одна конкретная сторис;
 - `https://www.instagram.com/stories/<автор>/` — активные сторис автора, до 10 штук;
-- `https://www.instagram.com/stories/highlights/<id>/` — highlight, до 10 элементов.
+- `https://www.instagram.com/stories/highlights/<id>/` — highlight, до 10 элементов;
+- `https://www.instagram.com/s/<код>?igsh=...` — ссылка «Поделиться» у highlight: бот
+  сам раскрывает её в адрес highlight.
 
 Instagram отдаёт сторис только авторизованному аккаунту, поэтому нужен локальный
 cookies-файл владельца бота в `COOKIES_FILE`. Без свежих cookies бот ответит, что сторис
