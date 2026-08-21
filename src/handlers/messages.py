@@ -130,7 +130,7 @@ def build_router(
                 ]
             )
         await message.answer(
-            "Пришлите ссылку Instagram, TikTok, YouTube Shorts или Facebook.",
+            "Пришлите ссылку Instagram (пост, reels, сторис), TikTok, YouTube Shorts или Facebook.",
             reply_markup=markup,
         )
 

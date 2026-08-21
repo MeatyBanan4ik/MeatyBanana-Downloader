@@ -112,3 +112,35 @@ async def test_rejects_profile_instead_of_publication() -> None:
 
     with pytest.raises(UnsupportedResourceError):
         await validator.resolve("https://www.instagram.com/example/")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.instagram.com/stories/author/3212345678901234567/",
+        "https://www.instagram.com/stories/highlights/18090946048123978/",
+        "https://www.instagram.com/stories/author",
+    ],
+)
+async def test_accepts_instagram_stories(url: str) -> None:
+    validator = UrlValidator(resolver=public_resolver)
+
+    result = await validator.resolve(url)
+
+    assert validator.platform_for_url(result) == "instagram"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.instagram.com/stories/",
+        "https://www.instagram.com/stories/author/3212345678901234567/extra",
+    ],
+)
+async def test_rejects_links_that_are_not_a_story(url: str) -> None:
+    validator = UrlValidator(resolver=public_resolver)
+
+    with pytest.raises(UnsupportedResourceError):
+        await validator.resolve(url)

@@ -33,7 +33,8 @@ class CookieConfigurationError(ServiceError):
 
 class InvalidUrlError(ServiceError):
     user_message = (
-        "Отправьте одну корректную ссылку на Instagram, TikTok, YouTube Shorts или Facebook."
+        "Отправьте одну корректную ссылку на Instagram (пост, reels, сторис), "
+        "TikTok, YouTube Shorts или Facebook."
     )
 
 
@@ -43,6 +44,13 @@ class UnsupportedResourceError(ServiceError):
 
 class PostUnavailableError(ServiceError):
     user_message = "Публикация приватная, удалена или недоступна."
+
+
+class StoryUnavailableError(PostUnavailableError):
+    user_message = (
+        "Сторис недоступны: они уже истекли, автор закрыл профиль "
+        "или владельцу бота нужно обновить cookies-файл."
+    )
 
 
 class PostRestrictedError(PostUnavailableError):

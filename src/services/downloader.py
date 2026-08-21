@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -19,18 +20,64 @@ from src.domain import (
     PostRestrictedError,
     PostUnavailableError,
     ServiceError,
+    StoryUnavailableError,
     TemporaryPlatformError,
     TimeoutServiceError,
     UnsupportedResourceError,
 )
-from src.services.video_compressor import probe_dimensions, transcode_for_telegram
+from src.services.video_compressor import (
+    probe_dimensions,
+    probe_has_audio,
+    transcode_for_telegram,
+)
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".mov", ".webm", ".m4v"})
 PHOTO_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
-TIKTOK_VIDEO_FORMAT = "download/download_addr/best"
+# yt-dlp keeps `name.f137.mp4` next to the post when a merge never finished.
+PARTIAL_DOWNLOAD_SUFFIX = re.compile(r"\.f\d+$")
+INSTAGRAM_STORY_URL = re.compile(r"instagram\.com/stories/[^/?#]+")
+INSTAGRAM_STORY_ITEM_URL = re.compile(r"instagram\.com/stories/(?!highlights/)[^/?#]+/\d+")
 Runner = Callable[[list[str], int], Awaitable["ProcessResult"]]
 Transcoder = Callable[[Path, Path, int, int], Awaitable[None]]
 DimensionProber = Callable[[Path], Awaitable[tuple[int | None, int | None]]]
+AudioProber = Callable[[Path], Awaitable[bool | None]]
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadVariant:
+    """One yt-dlp attempt: platforms differ in which formats actually carry audio."""
+
+    format: str | None = None
+    extractor_args: tuple[str, ...] = ()
+
+
+TIKTOK_VIDEO_VARIANTS = (
+    # TikTok sometimes labels high-resolution video-only variants as AAC.
+    # Its download variant contains the muxed audio track in those cases.
+    DownloadVariant(format="download/download_addr/best"),
+    DownloadVariant(format="best*[acodec!=none]/best"),
+)
+YOUTUBE_FORMAT = "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"
+YOUTUBE_VARIANTS = (
+    # Telegram never shows more than 1080p, and the larger streams are the ones YouTube
+    # cuts off halfway, which leaves a silent video-only file behind. The embedded
+    # player still hands out adaptive formats where the default clients get a 403.
+    DownloadVariant(
+        format=YOUTUBE_FORMAT,
+        extractor_args=("youtube:player_client=web_embedded",),
+    ),
+    DownloadVariant(format=YOUTUBE_FORMAT),
+    # These clients serve muxed progressive formats without a PO token, so audio
+    # survives even when YouTube refuses every adaptive stream.
+    DownloadVariant(
+        format="b/bv*+ba",
+        extractor_args=("youtube:player_client=tv_simply,mweb",),
+    ),
+)
+DEFAULT_VARIANTS = (
+    DownloadVariant(),
+    DownloadVariant(format="b[acodec!=none]/bv*+ba/b"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +85,10 @@ class ProcessResult:
     returncode: int
     stdout: str
     stderr: str
+
+
+def _is_story(url: str) -> bool:
+    return bool(INSTAGRAM_STORY_URL.search(url))
 
 
 def _downloaded_size(directory: Path) -> int:
@@ -55,6 +106,22 @@ def _video_paths(directory: Path) -> list[Path]:
         for path in sorted(directory.iterdir())
         if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS
     ]
+
+
+def _file_names(directory: Path) -> frozenset[str]:
+    return frozenset(path.name for path in directory.iterdir())
+
+
+def _remove_files(directory: Path, keep: frozenset[str]) -> None:
+    for path in directory.iterdir():
+        if path.is_file() and path.name not in keep:
+            path.unlink(missing_ok=True)
+
+
+def _remove_partial_downloads(directory: Path) -> None:
+    for path in directory.iterdir():
+        if path.is_file() and PARTIAL_DOWNLOAD_SUFFIX.search(path.stem):
+            path.unlink(missing_ok=True)
 
 
 def _install_transcoded_video(source: Path, temporary: Path, final: Path) -> None:
@@ -112,6 +179,7 @@ class Downloader:
         runner: Runner = run_process,
         transcoder: Transcoder = transcode_for_telegram,
         dimension_prober: DimensionProber = probe_dimensions,
+        audio_prober: AudioProber = probe_has_audio,
     ) -> None:
         self._max_download_bytes = max_download_bytes
         self._timeout_seconds = timeout_seconds
@@ -120,6 +188,7 @@ class Downloader:
         self._runner = runner
         self._transcoder = transcoder
         self._dimension_prober = dimension_prober
+        self._audio_prober = audio_prober
 
     @asynccontextmanager
     async def fetch(self, url: str, job_id: str) -> AsyncIterator[DownloadResult]:
@@ -135,30 +204,104 @@ class Downloader:
                         self._timeout_seconds,
                     )
                     if metadata_result.returncode != 0:
-                        self._raise_for_failure(metadata_result.stderr)
-                    await self._runner(
-                        self._build_arguments(
-                            url, workdir, metadata_only=False, cookies_file=job_cookies
-                        ),
-                        self._timeout_seconds,
-                    )
+                        self._raise_for_failure(metadata_result.stderr, story=_is_story(url))
+                    await self._download(url, workdir, job_cookies)
                     await self._normalize_videos(workdir)
             except TimeoutError as exc:
                 raise TimeoutServiceError from exc
-            result = await self._fill_missing_dimensions(self._collect_result(workdir))
+            result = await self._apply_video_dimensions(self._collect_result(workdir))
             yield result
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
-    async def _fill_missing_dimensions(self, result: DownloadResult) -> DownloadResult:
-        # Mirror-served posts carry no size metadata; without it Telegram guesses the
-        # aspect ratio and stretches the video on iPhone.
+    async def _download(self, url: str, workdir: Path, cookies_file: Path | None) -> None:
+        """Fetch the media, retrying with another format when the result comes out silent."""
+        metadata_files = await asyncio.to_thread(_file_names, workdir)
+        variants = self._variants(url)
+        for index, variant in enumerate(variants):
+            process = await self._runner(
+                self._build_arguments(
+                    url,
+                    workdir,
+                    metadata_only=False,
+                    cookies_file=cookies_file,
+                    variant=variant,
+                ),
+                self._timeout_seconds,
+            )
+            # A cut-off download leaves the unmerged video-only stream behind, and it
+            # would reach Telegram as a truncated clip without sound.
+            await asyncio.to_thread(_remove_partial_downloads, workdir)
+            if await self._download_is_complete(workdir):
+                return
+            if index + 1 < len(variants):
+                await asyncio.to_thread(_remove_files, workdir, metadata_files)
+                continue
+            if not self._has_media(workdir):
+                self._raise_for_failure(process.stderr, story=_is_story(url))
+
+    async def _download_is_complete(self, workdir: Path) -> bool:
+        return self._has_media(workdir) and not await self._silent_videos(workdir)
+
+    def _has_media(self, workdir: Path) -> bool:
+        try:
+            self._collect_result(workdir)
+        except UnsupportedResourceError:
+            return False
+        except ServiceError:
+            # Size limits are decided once the videos are normalised, not here.
+            return True
+        return True
+
+    async def _silent_videos(self, workdir: Path) -> list[Path]:
+        """Videos that lost their audio track although the post is not a silent one."""
+        info_by_stem = self._read_info_by_stem(workdir)
+        silent: list[Path] = []
+        for path in await asyncio.to_thread(_video_paths, workdir):
+            if self._metadata_has_audio(info_by_stem.get(path.stem, {})) is False:
+                continue
+            if await self._audio_prober(path) is False:
+                silent.append(path)
+        return silent
+
+    @staticmethod
+    def _metadata_has_audio(info: dict[str, object]) -> bool | None:
+        """Whether the post offers audio at all, or None when yt-dlp does not say."""
+        codecs: list[str] = []
+        if isinstance(info.get("acodec"), str):
+            codecs.append(str(info["acodec"]))
+        for key in ("requested_downloads", "requested_formats", "formats"):
+            values = info.get(key)
+            if not isinstance(values, list):
+                continue
+            for value in values:
+                if isinstance(value, dict) and isinstance(value.get("acodec"), str):
+                    codecs.append(str(value["acodec"]))
+        if not codecs:
+            return None
+        return any(codec != "none" for codec in codecs)
+
+    @staticmethod
+    def _variants(url: str) -> tuple[DownloadVariant, ...]:
+        if "tiktok.com/" in url and "/video/" in url:
+            return TIKTOK_VIDEO_VARIANTS
+        if "youtube.com/" in url or "youtu.be/" in url:
+            return YOUTUBE_VARIANTS
+        return DEFAULT_VARIANTS
+
+    async def _apply_video_dimensions(self, result: DownloadResult) -> DownloadResult:
+        # Telegram guesses the aspect ratio when a size is missing and stretches the
+        # video on iPhone. Normalising changes the size too, so the file wins over
+        # whatever the metadata claimed about the source format.
         media = []
         for item in result.media:
-            if item.kind is not MediaKind.VIDEO or (item.width and item.height):
+            if item.kind is not MediaKind.VIDEO:
                 media.append(item)
                 continue
             width, height = await self._dimension_prober(item.path)
+            if width is None or height is None:
+                media.append(item)
+                continue
             media.append(replace(item, width=width, height=height))
         return replace(result, media=tuple(media))
 
@@ -196,6 +339,7 @@ class Downloader:
         *,
         metadata_only: bool,
         cookies_file: Path | None = None,
+        variant: DownloadVariant | None = None,
     ) -> list[str]:
         arguments = [
             sys.executable,
@@ -230,10 +374,14 @@ class Downloader:
             # A carousel may mix videos and photos. Photos have no downloadable video
             # format in yt-dlp, so continue with the remaining video entries.
             arguments.extend(("--ignore-errors", "--no-write-info-json"))
-            if "tiktok.com/" in url and "/video/" in url:
-                # TikTok sometimes labels high-resolution video-only variants as AAC.
-                # Its download variant contains the muxed audio track in those cases.
-                arguments.extend(("--format", TIKTOK_VIDEO_FORMAT))
+            selected = self._variants(url)[0] if variant is None else variant
+            if selected.format is not None:
+                arguments.extend(("--format", selected.format))
+            for extractor_argument in selected.extractor_args:
+                arguments.extend(("--extractor-args", extractor_argument))
+        if INSTAGRAM_STORY_ITEM_URL.search(url):
+            # A story link points at one item; without this yt-dlp takes the whole tray.
+            arguments.append("--no-playlist")
         if any(
             host in url for host in ("instagram.com/", "instagr.am/", "facebook.com/", "fb.watch/")
         ):
@@ -364,7 +512,7 @@ class Downloader:
         return None
 
     @staticmethod
-    def _raise_for_failure(stderr: str) -> None:
+    def _raise_for_failure(stderr: str, *, story: bool = False) -> None:
         message = stderr.casefold()
         if any(
             token in message
@@ -390,7 +538,20 @@ class Downloader:
             )
         ):
             raise PostRestrictedError
-        if any(token in message for token in ("private", "login required", "not available")):
+        if any(
+            token in message
+            for token in (
+                "private",
+                "login required",
+                # yt-dlp asks for a login in these words when stories or a closed
+                # profile need the owner's cookies.
+                "log in to access",
+                "content is unreachable",
+                "not available",
+            )
+        ):
+            if story:
+                raise StoryUnavailableError
             raise PostUnavailableError
         if any(token in message for token in ("unsupported url", "no suitable extractor")):
             raise UnsupportedResourceError

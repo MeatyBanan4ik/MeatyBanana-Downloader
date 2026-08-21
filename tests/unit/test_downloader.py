@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 import src.services.video_compressor as compressor_module
-from src.domain import PostRestrictedError
+from src.domain import PostRestrictedError, StoryUnavailableError, TemporaryPlatformError
 from src.services.downloader import Downloader, ProcessResult
 from src.services.video_compressor import (
     TELEGRAM_BOT_UPLOAD_LIMIT_BYTES,
@@ -321,3 +321,197 @@ def test_uses_largest_known_video_dimensions_for_telegram() -> None:
     }
 
     assert Downloader._video_dimensions(info) == (1080, 1920)
+
+
+def _audio_metadata(acodec: str) -> str:
+    return f'{{"acodec": "{acodec}", "formats": [{{"acodec": "{acodec}"}}]}}'
+
+
+@pytest.mark.asyncio
+async def test_youtube_retries_with_a_client_that_keeps_audio() -> None:
+    attempts: list[list[str]] = []
+
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        directory = Path(arguments[arguments.index("--paths") + 1])
+        if "--skip-download" in arguments:
+            (directory / "000-id.info.json").write_text(_audio_metadata("opus"), encoding="utf-8")
+            return ProcessResult(0, "", "")
+        attempts.append(arguments)
+        (directory / "000-id.mp4").write_bytes(b"video")
+        return ProcessResult(0, "", "")
+
+    async def audio_prober(_path: Path) -> bool | None:
+        return len(attempts) > 2
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+        audio_prober=audio_prober,
+    )
+
+    async with downloader.fetch("https://www.youtube.com/shorts/AbC", "job") as result:
+        assert len(result.media) == 1
+
+    assert len(attempts) == 3
+    assert attempts[0][attempts[0].index("--format") + 1].startswith("bv*[height<=1080]")
+    assert (
+        attempts[0][attempts[0].index("--extractor-args") + 1]
+        == "youtube:player_client=web_embedded"
+    )
+    assert "--extractor-args" not in attempts[1]
+    assert (
+        attempts[2][attempts[2].index("--extractor-args") + 1]
+        == "youtube:player_client=tv_simply,mweb"
+    )
+
+
+@pytest.mark.asyncio
+async def test_silent_post_is_downloaded_only_once() -> None:
+    attempts: list[list[str]] = []
+
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        directory = Path(arguments[arguments.index("--paths") + 1])
+        if "--skip-download" in arguments:
+            (directory / "000-id.info.json").write_text(_audio_metadata("none"), encoding="utf-8")
+            return ProcessResult(0, "", "")
+        attempts.append(arguments)
+        (directory / "000-id.mp4").write_bytes(b"video")
+        return ProcessResult(0, "", "")
+
+    async def audio_prober(_path: Path) -> bool | None:
+        return False
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+        audio_prober=audio_prober,
+    )
+
+    async with downloader.fetch("https://www.instagram.com/reel/ABC/", "job") as result:
+        assert len(result.media) == 1
+
+    assert len(attempts) == 1
+
+
+@pytest.mark.asyncio
+async def test_unmerged_download_leftovers_never_reach_telegram() -> None:
+    attempts: list[list[str]] = []
+
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        directory = Path(arguments[arguments.index("--paths") + 1])
+        if "--skip-download" in arguments:
+            (directory / "000-id.info.json").write_text(_audio_metadata("opus"), encoding="utf-8")
+            return ProcessResult(0, "", "")
+        attempts.append(arguments)
+        if len(attempts) == 1:
+            (directory / "000-id.f401.mp4").write_bytes(b"video-only stream")
+            return ProcessResult(1, "", "ERROR: unable to download video data: HTTP Error 403")
+        (directory / "000-id.mp4").write_bytes(b"video")
+        return ProcessResult(0, "", "")
+
+    async def audio_prober(_path: Path) -> bool | None:
+        return True
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+        audio_prober=audio_prober,
+    )
+
+    async with downloader.fetch("https://www.youtube.com/shorts/AbC", "job") as result:
+        assert [item.path.name for item in result.media] == ["000-id.mp4"]
+
+    assert len(attempts) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_download_reports_the_platform_error() -> None:
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        directory = Path(arguments[arguments.index("--paths") + 1])
+        if "--skip-download" in arguments:
+            (directory / "000-id.info.json").write_text(_audio_metadata("opus"), encoding="utf-8")
+            return ProcessResult(0, "", "")
+        return ProcessResult(1, "", "ERROR: unable to download video data: HTTP Error 403")
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+    )
+
+    with pytest.raises(TemporaryPlatformError):
+        async with downloader.fetch("https://www.youtube.com/shorts/AbC", "job"):
+            pass
+
+
+@pytest.mark.asyncio
+async def test_video_dimensions_come_from_the_normalized_file() -> None:
+    async def runner(arguments: list[str], _timeout: int) -> ProcessResult:
+        directory = Path(arguments[arguments.index("--paths") + 1])
+        if "--skip-download" in arguments:
+            (directory / "000-id.info.json").write_text(
+                '{"formats": [{"width": 720, "height": 1280, "acodec": "aac"}]}',
+                encoding="utf-8",
+            )
+        else:
+            (directory / "000-id.mp4").write_bytes(b"video")
+        return ProcessResult(0, "", "")
+
+    async def dimension_prober(_path: Path) -> tuple[int | None, int | None]:
+        return 1080, 1920
+
+    async def audio_prober(_path: Path) -> bool | None:
+        return True
+
+    downloader = Downloader(
+        max_download_bytes=100,
+        timeout_seconds=1,
+        runner=runner,
+        transcoder=copy_transcoder,
+        dimension_prober=dimension_prober,
+        audio_prober=audio_prober,
+    )
+
+    async with downloader.fetch("https://www.instagram.com/reel/ABC/", "job") as result:
+        assert (result.media[0].width, result.media[0].height) == (1080, 1920)
+
+
+def test_single_story_link_downloads_only_that_item() -> None:
+    downloader = Downloader(max_download_bytes=100, timeout_seconds=1)
+
+    arguments = downloader._build_arguments(
+        "https://www.instagram.com/stories/author/3212345678901234567/",
+        Path("tmp"),
+        metadata_only=True,
+    )
+
+    assert "--no-playlist" in arguments
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.instagram.com/stories/highlights/18090946048123978/",
+        "https://www.instagram.com/stories/author/",
+    ],
+)
+def test_story_tray_and_highlight_keep_every_item(url: str) -> None:
+    downloader = Downloader(max_download_bytes=100, timeout_seconds=1)
+
+    arguments = downloader._build_arguments(url, Path("tmp"), metadata_only=False)
+
+    assert "--no-playlist" not in arguments
+
+
+def test_story_without_login_asks_for_fresh_cookies() -> None:
+    with pytest.raises(StoryUnavailableError):
+        Downloader._raise_for_failure(
+            "ERROR: [instagram:story] You need to log in to access this content", story=True
+        )

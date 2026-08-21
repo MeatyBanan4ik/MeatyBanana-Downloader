@@ -2,16 +2,19 @@
 
 Личный Telegram-бот принимает одну ссылку на публичную публикацию, скачивает доступное
 медиа через `yt-dlp` и отправляет его вместе с описанием. Поддерживаются Instagram
-post/reel, TikTok video/slideshow, YouTube Shorts и Facebook post/reel. Бот не обходит
-приватность, авторизацию, CAPTCHA или платный доступ.
+post/reel/сторис, TikTok video/slideshow, YouTube Shorts и Facebook post/reel. Бот не
+обходит приватность, авторизацию, CAPTCHA или платный доступ.
 
 ## Что реализовано
 
 - строгая проверка одной `http`/`https` ссылки и разрешённых доменов;
 - безопасное разрешение официальных коротких ссылок с проверкой каждого redirect и DNS;
-- Instagram posts/reels, TikTok videos/photo posts, YouTube Shorts и Facebook
-  posts/reels в пределах поддержки `yt-dlp`;
+- Instagram posts/reels, сторис и highlights (нужен cookies-файл владельца),
+  TikTok videos/photo posts, YouTube Shorts и Facebook posts/reels в пределах
+  поддержки `yt-dlp`;
 - преобразование видео в совместимый с Telegram и iPhone MP4 (H.264/AAC, `yuv420p`);
+- проверка звуковой дорожки готового файла и повторная загрузка другим форматом,
+  если платформа отдала видео без звука;
 - автоматический расчёт битрейта и двухпроходное сжатие видео под лимит Bot API 50 МБ;
 - видео, фотографии, альбомы до 10 элементов и текст публикации;
 - ограничение размера, времени и числа параллельных заданий;
@@ -35,6 +38,19 @@ post/reel, TikTok video/slideshow, YouTube Shorts и Facebook post/reel. Бот 
 Это reply-команда внутри диалога с самим ботом. Telegram не позволяет боту читать
 сообщения из вашего личного диалога с другим человеком: сначала перешлите нужное
 сообщение боту.
+
+## Сторис Instagram
+
+Поддерживаются три вида ссылок:
+
+- `https://www.instagram.com/stories/<автор>/<id>/` — одна конкретная сторис;
+- `https://www.instagram.com/stories/<автор>/` — активные сторис автора, до 10 штук;
+- `https://www.instagram.com/stories/highlights/<id>/` — highlight, до 10 элементов.
+
+Instagram отдаёт сторис только авторизованному аккаунту, поэтому нужен локальный
+cookies-файл владельца бота в `COOKIES_FILE`. Без свежих cookies бот ответит, что сторис
+недоступны. Приватные профили и подписки бот не обходит: доступно ровно то, что видит
+аккаунт из cookies.
 
 ## Inline в личном чате с другим пользователем
 

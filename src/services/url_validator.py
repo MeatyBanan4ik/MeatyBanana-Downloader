@@ -31,6 +31,8 @@ FACEBOOK_HOSTS = frozenset(
 SHORT_HOSTS = frozenset({"instagr.am", "vm.tiktok.com", "vt.tiktok.com", "youtu.be", "fb.watch"})
 INSTAGRAM_PATH = re.compile(r"^/(?:p|reel|reels|tv)/[^/?#]+")
 INSTAGRAM_SHARE_PATH = re.compile(r"^/share/(?:p|reel)/[^/?#]+")
+# /stories/<автор>, /stories/<автор>/<id> и /stories/highlights/<id>.
+INSTAGRAM_STORY_PATH = re.compile(r"^/stories/[^/?#]+(?:/\d+)?/?$")
 TIKTOK_PATH = re.compile(r"^/@[^/]+/(?:video|photo)/\d+")
 YOUTUBE_SHORTS_PATH = re.compile(r"^/shorts/[A-Za-z0-9_-]+")
 FACEBOOK_PATH = re.compile(
@@ -164,7 +166,9 @@ class UrlValidator:
     def _assert_publication_path(url: str) -> None:
         parsed = urlsplit(url)
         hostname = parsed.hostname or ""
-        if hostname in INSTAGRAM_HOSTS and INSTAGRAM_PATH.match(parsed.path):
+        if hostname in INSTAGRAM_HOSTS and (
+            INSTAGRAM_PATH.match(parsed.path) or INSTAGRAM_STORY_PATH.match(parsed.path)
+        ):
             return
         if hostname in TIKTOK_HOSTS and TIKTOK_PATH.match(parsed.path):
             return

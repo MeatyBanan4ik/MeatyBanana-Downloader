@@ -192,20 +192,8 @@ async def _probe_duration(source: Path) -> float:
         raise ServiceError("ffprobe did not return the video duration") from exc
 
 
-async def probe_dimensions(source: Path) -> tuple[int | None, int | None]:
-    """Read the pixel size of a video, or (None, None) when ffprobe cannot tell."""
-    arguments = [
-        "ffprobe",
-        "-v",
-        "error",
-        "-select_streams",
-        "v:0",
-        "-show_entries",
-        "stream=width,height",
-        "-of",
-        "csv=p=0:s=x",
-        str(source),
-    ]
+async def _capture_ffprobe(arguments: list[str]) -> str | None:
+    """Return ffprobe output, or None when the file cannot be inspected."""
     try:
         process = await asyncio.create_subprocess_exec(
             *arguments,
@@ -213,7 +201,7 @@ async def probe_dimensions(source: Path) -> tuple[int | None, int | None]:
             stderr=asyncio.subprocess.PIPE,
         )
     except OSError:
-        return None, None
+        return None
     try:
         stdout, _stderr = await process.communicate()
     except asyncio.CancelledError:
@@ -222,14 +210,59 @@ async def probe_dimensions(source: Path) -> tuple[int | None, int | None]:
         await process.communicate()
         raise
     if process.returncode != 0:
+        return None
+    try:
+        return stdout.decode("ascii").strip()
+    except UnicodeDecodeError:
+        return None
+
+
+async def probe_dimensions(source: Path) -> tuple[int | None, int | None]:
+    """Read the pixel size of a video, or (None, None) when ffprobe cannot tell."""
+    output = await _capture_ffprobe(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0:s=x",
+            str(source),
+        ]
+    )
+    if output is None:
         return None, None
     try:
-        width, height = (int(value) for value in stdout.decode("ascii").strip().split("x"))
-    except (UnicodeDecodeError, ValueError):
+        width, height = (int(value) for value in output.split("x"))
+    except ValueError:
         return None, None
     if width <= 0 or height <= 0:
         return None, None
     return width, height
+
+
+async def probe_has_audio(source: Path) -> bool | None:
+    """Tell whether a video carries an audio track, or None when ffprobe cannot tell."""
+    output = await _capture_ffprobe(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+            str(source),
+        ]
+    )
+    if output is None:
+        return None
+    return bool(output)
 
 
 def _remove_passlogs(passlog: Path) -> None:
